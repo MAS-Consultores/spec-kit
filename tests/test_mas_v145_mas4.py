@@ -151,7 +151,6 @@ def test_d27_03_registry_cache_is_not_versioned(tmp_path: Path) -> None:
 def test_d27_04_license_comes_from_the_pinned_version() -> None:
     source = DEPS.read_text(encoding="utf-8")
     assert "dist-tags" not in source
-    assert "registry.npmjs.org/" in source
     result = _node(
         textwrap.dedent(
             """
@@ -160,7 +159,9 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
             const pins = packageEntries(lock);
             if (pins[0].version !== "1.2.3" || pins[0].integrity !== "sha512-aaa") process.exit(2);
             const url = versionRegistryUrl("@scope/left-pad", "1.2.3");
-            if (url !== "https://registry.npmjs.org/%40scope%2Fleft-pad/1.2.3") process.exit(3);
+            const parsed = new URL(url);
+            if (parsed.protocol !== "https:" || parsed.hostname !== "registry.npmjs.org") process.exit(3);
+            if (parsed.pathname !== "/%40scope%2Fleft-pad/1.2.3") process.exit(3);
             const licenses = new Set(["MIT"]);
             const now = Date.parse("2026-11-27T00:00:00.000Z");
             const problems = review(["@scope/left-pad@1.2.3"], {
