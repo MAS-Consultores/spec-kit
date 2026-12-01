@@ -172,6 +172,7 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
                 version: "1.2.3",
                 publishedVersion: "1.2.3",
                 integrity: "sha512-aaa",
+                publishedIntegrity: "sha512-aaa",
               },
             }, licenses, now, "");
             if (problems.length !== 1 || !problems[0].includes("GPL-3.0")) process.exit(4);
@@ -281,3 +282,114 @@ def test_d27_09_symlink_cache_inside_the_worktree_is_rejected(tmp_path: Path) ->
         str(link),
     )
     assert probed.returncode == 0, probed.stderr + probed.stdout
+
+
+def _poisoned_cache(tmp_path: Path, record: dict) -> subprocess.CompletedProcess[str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cache = tmp_path / "registry-cache"
+    cache.mkdir()
+    safe_integrity = "".join(ch if ch.isalnum() else "_" for ch in "sha512-aaa")
+    (cache / f"node-ipc@9.1.1@{safe_integrity}.json").write_text(json.dumps(record), encoding="utf-8")
+    return _node(
+        textwrap.dedent(
+            """
+            import { readExternalCache, review } from "./scripts/check-new-deps.mjs";
+            const [root, cacheDir, raw] = process.argv.slice(1);
+            const entry = { name: "node-ipc", version: "9.1.1", integrity: "sha512-aaa" };
+            const record = JSON.parse(raw);
+            const cached = readExternalCache(cacheDir, root, entry);
+            if (cached !== null) process.exit(2);
+            const now = Date.parse("2026-11-27T00:00:00.000Z");
+            const problems = review(["node-ipc@9.1.1"], { "node-ipc@9.1.1": record }, new Set(["MIT"]), now, "");
+            if (problems.length === 0) process.exit(3);
+            """
+        ),
+        str(repo),
+        str(cache),
+        json.dumps(record),
+    )
+
+
+def test_d27_11_cache_without_published_version_is_rejected(tmp_path: Path) -> None:
+    result = _poisoned_cache(
+        tmp_path,
+        {
+            "responded": True,
+            "name": "node-ipc",
+            "version": "9.1.1",
+            "first": "2020-01-01T00:00:00.000Z",
+            "license": "MIT",
+            "integrity": "sha512-aaa",
+            "publishedIntegrity": "sha512-aaa",
+            "integrityMismatch": False,
+        },
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    workflow = (REFERENCE / ".github/workflows/lint-gates.yml").read_text(encoding="utf-8")
+    schema = _node(
+        textwrap.dedent(
+            """
+            import { REGISTRY_CACHE_SCHEMA } from "./scripts/check-new-deps.mjs";
+            if (!REGISTRY_CACHE_SCHEMA) process.exit(2);
+            console.log(REGISTRY_CACHE_SCHEMA);
+            """
+        )
+    )
+    assert schema.returncode == 0, schema.stderr
+    assert schema.stdout.strip() in workflow
+    assert "hashFiles('pnpm-lock.yaml')" in workflow
+
+
+def test_d27_12_non_string_published_version_is_rejected(tmp_path: Path) -> None:
+    result = _poisoned_cache(
+        tmp_path,
+        {
+            "responded": True,
+            "name": "node-ipc",
+            "version": "9.1.1",
+            "publishedVersion": 911,
+            "first": "2020-01-01T00:00:00.000Z",
+            "license": "MIT",
+            "integrity": "sha512-aaa",
+            "publishedIntegrity": "sha512-aaa",
+            "integrityMismatch": False,
+        },
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_d27_13_forged_integrity_flag_is_recalculated(tmp_path: Path) -> None:
+    result = _poisoned_cache(
+        tmp_path,
+        {
+            "responded": True,
+            "name": "node-ipc",
+            "version": "9.1.1",
+            "publishedVersion": "9.1.1",
+            "first": "2020-01-01T00:00:00.000Z",
+            "license": "MIT",
+            "integrity": "sha512-aaa",
+            "publishedIntegrity": "sha512-forged",
+            "integrityMismatch": False,
+        },
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_d27_14_cache_integrity_must_match_the_lock(tmp_path: Path) -> None:
+    result = _poisoned_cache(
+        tmp_path,
+        {
+            "responded": True,
+            "name": "node-ipc",
+            "version": "9.1.1",
+            "publishedVersion": "9.1.1",
+            "first": "2020-01-01T00:00:00.000Z",
+            "license": "MIT",
+            "integrity": "sha512-other",
+            "publishedIntegrity": "sha512-aaa",
+            "integrityMismatch": False,
+        },
+    )
+    assert result.returncode == 0, result.stderr + result.stdout

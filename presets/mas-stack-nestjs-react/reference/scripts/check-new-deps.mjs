@@ -19,6 +19,7 @@ const MIN_PACKAGE_AGE_DAYS = 30;
 const REQUEST_TIMEOUT_MS = 8000;
 const HTTP_NOT_FOUND = 404;
 export const REGISTRY_CACHE_REL = "node_modules/.cache/npm-registry";
+export const REGISTRY_CACHE_SCHEMA = "schema-2";
 const HEADER = /^ {2}['"]?((?:@[a-z0-9-]+\/)?[a-z0-9._-]+)@([^:'"\s]+)/;
 const STRICT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const INTEGRITY = /integrity:\s*(sha512-[A-Za-z0-9+/=_-]+)/;
@@ -84,8 +85,12 @@ export function review(names, registry, licenses, now, body) {
       problems.push(`${name}: el lockfile no trae integridad`);
       continue;
     }
-    if (record.versionMismatch || (version && typeof record.publishedVersion === "string" && record.publishedVersion !== version)) {
+    if (version && (typeof record.publishedVersion !== "string" || record.publishedVersion !== version || record.versionMismatch)) {
       problems.push(`${name}: la versión del registro no es la pineada`);
+      continue;
+    }
+    if (version && (typeof record.integrity !== "string" || typeof record.publishedIntegrity !== "string" || record.publishedIntegrity !== record.integrity)) {
+      problems.push(`${name}: la integridad no coincide con el lockfile`);
       continue;
     }
     if (record.integrityMismatch) problems.push(`${name}: la integridad no coincide con el lockfile`);
@@ -142,20 +147,45 @@ export function trackedRegistryCache(root) {
   }
 }
 
+export function registryCacheFile(cacheDir, entry) {
+  return cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
+}
+
 function cacheFile(cacheDir, name, version, integrity) {
   const safeIntegrity = String(integrity).replace(/[^A-Za-z0-9]/g, "_");
   return join(cacheDir, `${name.replace("/", "__")}@${version}@${safeIntegrity}.json`);
 }
 
+export function cachedRecordIsValid(record, entry) {
+  if (!record || typeof record !== "object") return false;
+  if (record.responded !== true) return false;
+  if (record.name !== entry.name || record.version !== entry.version) return false;
+  if (typeof record.publishedVersion !== "string" || record.publishedVersion !== entry.version) return false;
+  if (typeof record.license !== "string" || record.license.length === 0) return false;
+  if (typeof record.first !== "string" || record.first.length === 0) return false;
+  if (typeof record.integrity !== "string" || record.integrity !== entry.integrity) return false;
+  if (typeof record.publishedIntegrity !== "string" || record.publishedIntegrity !== entry.integrity) return false;
+  return true;
+}
+
 export function readExternalCache(cacheDir, root, entry) {
   if (!cacheDirIsExternal(cacheDir, root)) return null;
-  const file = cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
+  const file = registryCacheFile(cacheDir, entry);
   if (!existsSync(file)) return null;
   try {
     const record = JSON.parse(readFileSync(file, "utf8"));
-    if (record.name !== entry.name || record.version !== entry.version || record.integrity !== entry.integrity) return null;
-    if (!record.responded || record.integrityMismatch) return null;
-    return record;
+    if (!cachedRecordIsValid(record, entry)) return null;
+    return {
+      responded: true,
+      name: entry.name,
+      version: entry.version,
+      publishedVersion: record.publishedVersion,
+      integrity: entry.integrity,
+      publishedIntegrity: record.publishedIntegrity,
+      first: record.first,
+      license: record.license,
+      integrityMismatch: record.publishedIntegrity !== entry.integrity,
+    };
   } catch {
     return null;
   }
@@ -207,10 +237,11 @@ async function lookup(entry, root, cacheDir) {
     integrity: entry.integrity,
     first: firstPublished(packument.payload),
     license,
+    publishedIntegrity,
     integrityMismatch: publishedIntegrity !== entry.integrity,
   };
   if (cacheDirIsExternal(cacheDir, root)) {
-    const file = cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
+    const file = registryCacheFile(cacheDir, entry);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(record));
   }
@@ -241,7 +272,7 @@ function selfTest() {
   const pin = packageEntries("packages:\n  left-pad@1.2.3:\n    resolution: {integrity: sha512-aaa}\n")[0];
   const pinned = review(
     ["left-pad@1.2.3"],
-    { "left-pad@1.2.3": { responded: true, first: "2020-01-01T00:00:00.000Z", license: "GPL-3.0", version: pin.version, integrity: pin.integrity, publishedVersion: pin.version } },
+    { "left-pad@1.2.3": { responded: true, first: "2020-01-01T00:00:00.000Z", license: "GPL-3.0", version: pin.version, integrity: pin.integrity, publishedIntegrity: pin.integrity, publishedVersion: pin.version } },
     licenses,
     now,
     "",

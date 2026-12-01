@@ -375,6 +375,10 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D27-08 | un pin sin integridad quedaba aprobado | el mismo archivo: `review` falla si el pin no trae `integrity` |
 | D27-09 | un symlink fuera del repo que apuntaba adentro pasaba como caché externa | el mismo archivo: `cacheDirIsExternal` resuelve el symlink con `realpathSync` y lo trata como interno |
 | D27-10 | el job `reference` (142673138835 en `dd60d0d` y 142677179335 en `e404257`) salía 1 después del caso negativo de fidelity | esas líneas son el caso negativo de `fixtures/fidelity/mismatch`, que el workflow exige. El exit 1 era `pnpm audit --audit-level=high` por `cross-spawn` `GHSA-ghv9-86vm-4v8m`. `pnpm-workspace.yaml` fija `cross-spawn` en `7.1.2` (Node `>=8`, no exige más que 26.13.1) y el lockfile se regeneró. `pnpm audit --audit-level=high` sale 0 |
+| D27-11 | una caché externa sin `publishedVersion` hacía que `review` devolviera `[]` | `readExternalCache` exige `publishedVersion` string igual a la versión pineada. `review` trata un `publishedVersion` ausente como fallo. La clave de `actions/cache` termina en `REGISTRY_CACHE_SCHEMA` (`schema-2`) |
+| D27-12 | `publishedVersion` numérico se saltaba la comparación | el mismo archivo: si no es string, `review` no aprueba y la caché se descarta |
+| D27-13 | `integrityMismatch: false` guardado en la caché ocultaba otra integridad | la caché no se cree ese booleano: `publishedIntegrity` se compara con la integridad del lock al leer y otra vez en `review` |
+| D27-14 | una integridad distinta a la del lock podía acompañar `integrityMismatch: false` | `cachedRecordIsValid` exige que `integrity` y `publishedIntegrity` sean la del lock. Si no, `readExternalCache` devuelve null y `review` no aprueba |
 
 ## Versiones probadas
 
