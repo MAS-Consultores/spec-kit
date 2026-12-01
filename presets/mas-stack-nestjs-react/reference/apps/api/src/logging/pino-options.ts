@@ -74,10 +74,18 @@ type FlushableLogger = {
   flush: (callback: (error?: Error) => void) => void;
 };
 
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error("pino-roll falló");
+}
+
 function onceStream(stream: RollStream, event: "ready" | "finish"): Promise<void> {
   return new Promise((resolve, reject) => {
-    stream.on(event, () => resolve());
-    stream.on("error", (error) => reject(error));
+    stream.on(event, () => {
+      resolve();
+    });
+    stream.on("error", (error) => {
+      reject(asError(error));
+    });
   });
 }
 
@@ -97,8 +105,11 @@ export async function writeRolledLog(env: LogEnv, record: Record<string, unknown
   logger.info(record);
   await new Promise<void>((resolve, reject) => {
     logger.flush((error) => {
-      if (error) reject(error);
-      else resolve();
+      if (error) {
+        reject(asError(error));
+        return;
+      }
+      resolve();
     });
   });
   const finished = onceStream(stream, "finish");
