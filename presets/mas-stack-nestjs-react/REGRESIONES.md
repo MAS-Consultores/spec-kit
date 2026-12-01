@@ -369,6 +369,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D27-02 | publish-metrics descargaba el artefacto de cualquier run | el mismo archivo: `nestjs-react-metrics.yml` y `harness-weekly.yml` limitan `workflow_run` a su workflow de CI, `main`, `push`, `success` y el mismo repositorio, descargan solo `github.event.workflow_run.id`, y `acceptTelemetry` rechaza tamaño, esquema y caracteres de control antes de publicar. El job solo tiene `actions: read` y `contents: write` |
 | D27-03 | `check-new-deps.mjs` aceptaba una caché commiteada del registro | el mismo archivo: `readExternalCache` ignora una ruta dentro del worktree, `trackedRegistryCache` falla si `node_modules/.cache/npm-registry/` está en git, `.gitignore` la ignora y `lint-gates.yml` restaura `actions/cache` con `hashFiles('pnpm-lock.yaml')` |
 | D27-04 | la licencia se leía de `dist-tags.latest` y no de la versión pineada | el mismo archivo: `versionRegistryUrl` apunta a `registry.npmjs.org/<pkg>/<version>`, el lock aporta versión e integridad, y `review` rechaza la licencia de esa versión |
+| D27-05 | `writes redacted JSON when a path is set` leía el archivo antes de que pino terminara de escribirlo y `JSON.parse` veía una línea vacía | `apps/api/src/logging/pino-options.ts`: `writeRolledLog` espera `logger.flush` y el evento `finish` del stream antes de resolver. Lo cubre `logging.spec.ts` en el job `reference`. El PR no tocó ese spec; el fallo era la carrera |
 
 ## Versiones probadas
 

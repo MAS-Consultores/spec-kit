@@ -65,29 +65,43 @@ export function pinoHttpOptions(env: LogEnv): PinoHttp {
 }
 
 type RollStream = {
-  flushSync: () => void;
   end: () => void;
-  on: (event: "ready", listener: () => void) => void;
+  on: (event: "ready" | "finish" | "error", listener: (error?: Error) => void) => void;
 };
+
+type FlushableLogger = {
+  info: (record: Record<string, unknown>) => void;
+  flush: (callback: (error?: Error) => void) => void;
+};
+
+function onceStream(stream: RollStream, event: "ready" | "finish"): Promise<void> {
+  return new Promise((resolve, reject) => {
+    stream.on(event, () => resolve());
+    stream.on("error", (error) => reject(error));
+  });
+}
 
 /** Escribe una línea JSON ya ocultada. Sin ruta no abre ningún archivo. */
 export async function writeRolledLog(env: LogEnv, record: Record<string, unknown>): Promise<void> {
   if (env.LOG_FILE.trim().length === 0) return;
   const open = require("pino-roll") as (options: Record<string, unknown>) => Promise<RollStream>;
   const stream = await open(rollOptions(env.LOG_FILE, env.LOG_FILE_RETENTION_DAYS));
-  await new Promise<void>((resolve) => {
-    stream.on("ready", () => {
-      resolve();
-    });
-  });
+  await onceStream(stream, "ready");
   const logger = pino({
     hooks: {
       logMethod(this: unknown, args: unknown[], method: LogMethod) {
         method.apply(this, [...redactArgs(args)]);
       },
     },
-  }, stream as unknown as pino.DestinationStream);
+  }, stream as unknown as pino.DestinationStream) as unknown as FlushableLogger;
   logger.info(record);
-  stream.flushSync();
+  await new Promise<void>((resolve, reject) => {
+    logger.flush((error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+  const finished = onceStream(stream, "finish");
   stream.end();
+  await finished;
 }
