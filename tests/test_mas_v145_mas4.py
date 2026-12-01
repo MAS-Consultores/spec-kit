@@ -151,6 +151,7 @@ def test_d27_03_registry_cache_is_not_versioned(tmp_path: Path) -> None:
 def test_d27_04_license_comes_from_the_pinned_version() -> None:
     source = DEPS.read_text(encoding="utf-8")
     assert "dist-tags" not in source
+    assert "registry.npmjs.org/" in source
     result = _node(
         textwrap.dedent(
             """
@@ -159,7 +160,7 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
             const pins = packageEntries(lock);
             if (pins[0].version !== "1.2.3" || pins[0].integrity !== "sha512-aaa") process.exit(2);
             const url = versionRegistryUrl("@scope/left-pad", "1.2.3");
-            if (url !== "https://registry.npmjs.org/@scope%2Fleft-pad/1.2.3") process.exit(3);
+            if (url !== "https://registry.npmjs.org/%40scope%2Fleft-pad/1.2.3") process.exit(3);
             const licenses = new Set(["MIT"]);
             const now = Date.parse("2026-11-27T00:00:00.000Z");
             const problems = review(["@scope/left-pad@1.2.3"], {
@@ -168,6 +169,7 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
                 first: "2020-01-01T00:00:00.000Z",
                 license: "GPL-3.0",
                 version: "1.2.3",
+                publishedVersion: "1.2.3",
                 integrity: "sha512-aaa",
               },
             }, licenses, now, "");
@@ -177,6 +179,8 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
                 responded: true,
                 first: "2020-01-01T00:00:00.000Z",
                 license: "MIT",
+                integrity: "sha512-aaa",
+                publishedVersion: "1.2.3",
                 integrityMismatch: true,
               },
             }, licenses, now, "");
@@ -185,3 +189,94 @@ def test_d27_04_license_comes_from_the_pinned_version() -> None:
         )
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_d27_06_version_cannot_traverse_to_latest() -> None:
+    result = _node(
+        textwrap.dedent(
+            """
+            import { isStrictSemver, packageEntries, review, versionRegistryUrl } from "./scripts/check-new-deps.mjs";
+            const escaped = "9.1.1/../latest";
+            if (isStrictSemver(escaped)) process.exit(2);
+            if (versionRegistryUrl("node-ipc", escaped) !== null) process.exit(3);
+            const pin = packageEntries("packages:\\n  node-ipc@" + escaped + ":\\n    resolution: {integrity: sha512-aaa}\\n")[0];
+            if (!pin || pin.version !== escaped) process.exit(4);
+            const now = Date.parse("2026-11-27T00:00:00.000Z");
+            const problems = review(["node-ipc@" + escaped], {
+              ["node-ipc@" + escaped]: {
+                responded: true,
+                first: "2020-01-01T00:00:00.000Z",
+                license: "MIT",
+                integrity: "sha512-aaa",
+                publishedVersion: "latest",
+              },
+            }, new Set(["MIT"]), now, "");
+            if (!problems.some((line) => line.includes("semver"))) process.exit(5);
+            """
+        )
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_d27_07_registry_version_must_match_the_pin() -> None:
+    result = _node(
+        textwrap.dedent(
+            """
+            import { review } from "./scripts/check-new-deps.mjs";
+            const now = Date.parse("2026-11-27T00:00:00.000Z");
+            const problems = review(["node-ipc@9.1.1"], {
+              "node-ipc@9.1.1": {
+                responded: true,
+                first: "2020-01-01T00:00:00.000Z",
+                license: "MIT",
+                integrity: "sha512-aaa",
+                publishedVersion: "9.9.9",
+                versionMismatch: true,
+              },
+            }, new Set(["MIT"]), now, "");
+            if (!problems.some((line) => line.includes("pineada"))) process.exit(2);
+            """
+        )
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_d27_08_missing_integrity_is_not_approved() -> None:
+    result = _node(
+        textwrap.dedent(
+            """
+            import { review } from "./scripts/check-new-deps.mjs";
+            const now = Date.parse("2026-11-27T00:00:00.000Z");
+            const problems = review(["node-ipc@9.1.1"], {
+              "node-ipc@9.1.1": {
+                responded: true,
+                first: "2020-01-01T00:00:00.000Z",
+                license: "MIT",
+                publishedVersion: "9.1.1",
+              },
+            }, new Set(["MIT"]), now, "");
+            if (!problems.some((line) => line.includes("integridad"))) process.exit(2);
+            """
+        )
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_d27_09_symlink_cache_inside_the_worktree_is_rejected(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    inside = repo / "node_modules" / ".cache" / "npm-registry"
+    inside.mkdir(parents=True)
+    link = tmp_path / "outside-cache"
+    link.symlink_to(inside, target_is_directory=True)
+    probed = _node(
+        textwrap.dedent(
+            """
+            import { cacheDirIsExternal } from "./scripts/check-new-deps.mjs";
+            const [root, cacheDir] = process.argv.slice(1);
+            if (cacheDirIsExternal(cacheDir, root)) process.exit(2);
+            """
+        ),
+        str(repo),
+        str(link),
+    )
+    assert probed.returncode == 0, probed.stderr + probed.stdout

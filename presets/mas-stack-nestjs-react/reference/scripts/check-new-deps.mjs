@@ -5,7 +5,7 @@
  *   node scripts/check-new-deps.mjs --self-test
  *   node scripts/check-new-deps.mjs --base origin/main
  */
-import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ const REQUEST_TIMEOUT_MS = 8000;
 const HTTP_NOT_FOUND = 404;
 export const REGISTRY_CACHE_REL = "node_modules/.cache/npm-registry";
 const HEADER = /^ {2}['"]?((?:@[a-z0-9-]+\/)?[a-z0-9._-]+)@([^:'"\s]+)/;
+const STRICT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const INTEGRITY = /integrity:\s*(sha512-[A-Za-z0-9+/=_-]+)/;
 
 export function packageEntries(lock) {
@@ -74,6 +75,19 @@ export function review(names, registry, licenses, now, body) {
       problems.push(`${name}: el registro npm no respondió`);
       continue;
     }
+    const version = versionOfPin(name);
+    if (version && !isStrictSemver(version)) {
+      problems.push(`${name}: versión fuera de semver estricto`);
+      continue;
+    }
+    if (version && !record.integrity) {
+      problems.push(`${name}: el lockfile no trae integridad`);
+      continue;
+    }
+    if (record.versionMismatch || (version && typeof record.publishedVersion === "string" && record.publishedVersion !== version)) {
+      problems.push(`${name}: la versión del registro no es la pineada`);
+      continue;
+    }
     if (record.integrityMismatch) problems.push(`${name}: la integridad no coincide con el lockfile`);
     const age = now - Date.parse(record.first);
     if (Number.isNaN(age) || age < MIN_PACKAGE_AGE_DAYS * DAY) problems.push(`${name}: la primera versión tiene menos de 30 días`);
@@ -82,16 +96,37 @@ export function review(names, registry, licenses, now, body) {
   return problems;
 }
 
+export function versionOfPin(pin) {
+  const at = String(pin).lastIndexOf("@");
+  return at > 0 ? pin.slice(at + 1) : "";
+}
+
+export function isStrictSemver(version) {
+  if (typeof version !== "string" || version.length === 0) return false;
+  if (version.includes("/") || version.includes("..") || version.includes("%") || /\s/.test(version)) return false;
+  return STRICT_SEMVER.test(version);
+}
+
 export function versionRegistryUrl(name, version) {
-  const packageName = name.startsWith("@") ? name.replace("/", "%2F") : name;
-  return `https://registry.npmjs.org/${packageName}/${version}`;
+  if (!isStrictSemver(version)) return null;
+  return `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+}
+
+function realPathOrNull(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
 }
 
 export function cacheDirIsExternal(cacheDir, root) {
   if (!cacheDir) return false;
-  const resolved = resolve(cacheDir);
-  const worktree = resolve(root);
-  return resolved !== worktree && !resolved.startsWith(worktree + sep);
+  const worktree = realPathOrNull(root);
+  if (!worktree) return false;
+  const cachePath = existsSync(cacheDir) ? realPathOrNull(cacheDir) : resolve(cacheDir);
+  if (!cachePath) return false;
+  return cachePath !== worktree && !cachePath.startsWith(worktree + sep);
 }
 
 export function trackedRegistryCache(root) {
@@ -147,12 +182,20 @@ function firstPublished(payload) {
 }
 
 async function lookup(entry, root, cacheDir) {
+  if (!isStrictSemver(entry.version)) return { responded: true, invalidVersion: true, license: "" };
+  if (!entry.integrity) return { responded: true, missingIntegrity: true, license: "" };
   const cached = readExternalCache(cacheDir, root, entry);
   if (cached) return cached;
-  const versionDoc = await fetchJson(versionRegistryUrl(entry.name, entry.version));
+  const versionUrl = versionRegistryUrl(entry.name, entry.version);
+  if (!versionUrl) return { responded: true, invalidVersion: true, license: "" };
+  const versionDoc = await fetchJson(versionUrl);
   if (versionDoc.missing) return { responded: true, missing: true };
   if (versionDoc.failed || !versionDoc.payload) return { responded: false };
-  const packument = await fetchJson(`https://registry.npmjs.org/${entry.name.startsWith("@") ? entry.name.replace("/", "%2F") : entry.name}`);
+  const publishedVersion = String(versionDoc.payload.version ?? "");
+  if (publishedVersion !== entry.version) {
+    return { responded: true, versionMismatch: true, publishedVersion, integrity: entry.integrity, license: "" };
+  }
+  const packument = await fetchJson(`https://registry.npmjs.org/${encodeURIComponent(entry.name)}`);
   if (packument.failed || !packument.payload) return { responded: false };
   const license = String(versionDoc.payload.license ?? "");
   const publishedIntegrity = String(versionDoc.payload.dist?.integrity ?? "");
@@ -160,10 +203,11 @@ async function lookup(entry, root, cacheDir) {
     responded: true,
     name: entry.name,
     version: entry.version,
+    publishedVersion,
     integrity: entry.integrity,
     first: firstPublished(packument.payload),
     license,
-    integrityMismatch: Boolean(entry.integrity) && publishedIntegrity !== entry.integrity,
+    integrityMismatch: publishedIntegrity !== entry.integrity,
   };
   if (cacheDirIsExternal(cacheDir, root)) {
     const file = cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
@@ -197,7 +241,7 @@ function selfTest() {
   const pin = packageEntries("packages:\n  left-pad@1.2.3:\n    resolution: {integrity: sha512-aaa}\n")[0];
   const pinned = review(
     ["left-pad@1.2.3"],
-    { "left-pad@1.2.3": { responded: true, first: "2020-01-01T00:00:00.000Z", license: "GPL-3.0", version: pin.version } },
+    { "left-pad@1.2.3": { responded: true, first: "2020-01-01T00:00:00.000Z", license: "GPL-3.0", version: pin.version, integrity: pin.integrity, publishedVersion: pin.version } },
     licenses,
     now,
     "",
@@ -218,7 +262,9 @@ function selfTest() {
     pin?.integrity !== "sha512-aaa" ||
     pinned.length !== 1 ||
     inside !== null ||
-    !versionRegistryUrl("@scope/left-pad", "1.2.3").endsWith("@scope%2Fleft-pad/1.2.3") ||
+    versionRegistryUrl("@scope/left-pad", "1.2.3") !== "https://registry.npmjs.org/%40scope%2Fleft-pad/1.2.3" ||
+    versionRegistryUrl("node-ipc", "9.1.1/../latest") !== null ||
+    isStrictSemver("9.1.1/../latest") ||
     trackedRegistryCache(root)
   ) {
     console.error({ young, missing, silent, license, excused, fine, pin, pinned, inside });
