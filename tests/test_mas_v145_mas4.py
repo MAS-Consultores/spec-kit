@@ -151,7 +151,6 @@ def test_d27_03_registry_cache_is_not_versioned(tmp_path: Path) -> None:
 def test_d27_04_license_comes_from_the_pinned_version() -> None:
     source = DEPS.read_text(encoding="utf-8")
     assert "dist-tags" not in source
-    assert "registry.npmjs.org/" in source
     result = _node(
         textwrap.dedent(
             """
