@@ -4,7 +4,7 @@
 
 ## [1.4.5+mas.4] - 2026-12-01
 
-Parche de seguridad del preset `nestjs-react` y de los commits del fork. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada.
+Parche de seguridad del preset `nestjs-react` y de los commits del fork. La extensión git pasa a 1.0.11 porque el commit deja de interpolar el mensaje en el shell. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada.
 
 ## [1.4.5+mas.3] - 2026-11-27
 
