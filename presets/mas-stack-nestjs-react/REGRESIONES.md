@@ -374,7 +374,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D27-07 | el registro podía devolver otra versión que la pineada | el mismo archivo: `review` falla si `publishedVersion` no es la del lock |
 | D27-08 | un pin sin integridad quedaba aprobado | el mismo archivo: `review` falla si el pin no trae `integrity` |
 | D27-09 | un symlink fuera del repo que apuntaba adentro pasaba como caché externa | el mismo archivo: `cacheDirIsExternal` resuelve el symlink con `realpathSync` y lo trata como interno |
-| D27-10 | el job `reference` (142673138835 en `dd60d0d` y 142677179335 en `e404257`) imprimió color del rail, ancho, lucide y `axe color-contrast` | esas líneas son el caso negativo de `fixtures/fidelity/mismatch`, que el workflow exige (`test "$fidelity_code" -ne 0` y `grep` de cada diferencia). En 142677179335 el caso que coincide imprimió `fidelity ok`, los `grep` pasaron (Playwright corrió después y pasó 2 tests) y el `##[error]` es `pnpm audit --audit-level=high` por `cross-spawn` `GHSA-ghv9-86vm-4v8m`. El lockfile es el mismo blob que `main` |
+| D27-10 | el job `reference` (142673138835 en `dd60d0d` y 142677179335 en `e404257`) salía 1 después del caso negativo de fidelity | esas líneas son el caso negativo de `fixtures/fidelity/mismatch`, que el workflow exige. El exit 1 era `pnpm audit --audit-level=high` por `cross-spawn` `GHSA-ghv9-86vm-4v8m`. `pnpm-workspace.yaml` fija `cross-spawn` en `7.1.2` (Node `>=8`, no exige más que 26.13.1) y el lockfile se regeneró. `pnpm audit --audit-level=high` sale 0 |
 
 ## Versiones probadas
 
