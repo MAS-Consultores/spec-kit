@@ -67,7 +67,9 @@ def test_specify_and_clarify_skills_commit(stack_project: Path) -> None:
             "plan": "docs(plan): plan <feature>",
             "tasks": "docs(tasks): generate tasks <feature>",
         }[phase]
-        assert f'git commit -m "{expected}"' in text
+        assert expected in text
+        assert "git commit -F .git/COMMIT_MSG" in text
+        assert 'git commit -m "' not in text
         assert 'git commit -m "speckit.' not in text
         assert "speckit.git.commit" in text
     specify = _skill(stack_project, "specify")

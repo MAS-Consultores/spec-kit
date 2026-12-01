@@ -64,7 +64,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "git init failed: $out" }
     $out = git add . 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "git add failed: $out" }
-    $out = git commit --allow-empty -q -m $commitMsg 2>&1 | Out-String
+    $msgFile = Join-Path ([System.IO.Path]::GetTempPath()) ("specify-commit-" + [guid]::NewGuid().ToString() + ".txt")
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($msgFile, ($commitMsg + "`n"), $utf8)
+    $out = git commit --allow-empty -q -F $msgFile 2>&1 | Out-String
+    Remove-Item -LiteralPath $msgFile -Force -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) { throw "git commit failed: $out" }
 } catch {
     Write-Warning "[specify] Error: $_"

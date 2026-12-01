@@ -1,5 +1,6 @@
 node_modules
 node_modules/.cache/
+node_modules/.cache/npm-registry/
 .cursor
 apps/web/.e2e-ports.json
 .snippet-check

@@ -26,24 +26,27 @@ current feature branch. Do not rely on `.specify/extensions.yml` or
 
 1. `git symbolic-ref --short HEAD` must be the feature branch (`NNN-short-name`).
 2. If `git status --porcelain` is empty, stop this section.
-3. Otherwise validate the message, then commit. Require exit code 0. Replace
-   `<feature>` with the feature short name. The message MUST match Conventional
-   Commits 1.0.0.
+3. Otherwise write the subject to `.git/COMMIT_MSG` with the file-editing tool,
+   then validate that file and commit it. Require exit code 0. The subject is
+   `docs(plan): plan <feature>`. `<feature>` is the feature short name and
+   must match `^[a-z0-9-]+$` before it is written. The message MUST match
+   Conventional Commits 1.0.0. Do not place the subject, `<feature>`, or any
+   other workspace text inside a shell command. Do not use `git commit -m`.
 
 Bash:
 
 ```bash
 git add -A
-.specify/scripts/bash/check-commit-msg.sh "docs(plan): plan <feature>"
-git commit -m "docs(plan): plan <feature>"
+.specify/scripts/bash/check-commit-msg.sh .git/COMMIT_MSG
+git commit -F .git/COMMIT_MSG
 ```
 
 PowerShell:
 
 ```powershell
 git add -A
-.specify/scripts/powershell/check-commit-msg.ps1 "docs(plan): plan <feature>"
-git commit -m "docs(plan): plan <feature>"
+.specify/scripts/powershell/check-commit-msg.ps1 .git/COMMIT_MSG
+git commit -F .git/COMMIT_MSG
 ```
 
 ## MAS Stack-Aware Planning Requirements

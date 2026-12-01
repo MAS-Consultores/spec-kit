@@ -1,18 +1,49 @@
 /**
  * New lockfile packages must exist, be 30 days old, and use an allowed license.
+ * The license is the one published for the pinned version.
+ * A registry cache is accepted only outside the worktree (actions/cache).
  *   node scripts/check-new-deps.mjs --self-test
  *   node scripts/check-new-deps.mjs --base origin/main
  */
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DAY = 24 * 60 * 60 * 1000;
-const NAME = /(?:^|\n) {2}['"]?((?:@[a-z0-9-]+\/)?[a-z0-9._-]+)@/gi;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_MINUTE = 60;
+const MS_PER_SECOND = 1000;
+const DAY = HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+const MIN_PACKAGE_AGE_DAYS = 30;
+const REQUEST_TIMEOUT_MS = 8000;
+const HTTP_NOT_FOUND = 404;
+export const REGISTRY_CACHE_REL = "node_modules/.cache/npm-registry";
+const HEADER = /^ {2}['"]?((?:@[a-z0-9-]+\/)?[a-z0-9._-]+)@([^:'"\s]+)/;
+const INTEGRITY = /integrity:\s*(sha512-[A-Za-z0-9+/=_-]+)/;
+
+export function packageEntries(lock) {
+  const entries = [];
+  let current = null;
+  for (const line of lock.split("\n")) {
+    const header = HEADER.exec(line);
+    if (header && line.trimEnd().endsWith(":")) {
+      current = { name: header[1], version: header[2].replace(/\(.*/, ""), integrity: "" };
+      entries.push(current);
+      continue;
+    }
+    if (!current || !line.startsWith("    ")) {
+      current = null;
+      continue;
+    }
+    const integrity = INTEGRITY.exec(line);
+    if (integrity && !current.integrity) current.integrity = integrity[1];
+  }
+  return entries;
+}
 
 export function packageNames(lock) {
-  return new Set([...lock.matchAll(NAME)].map((match) => match[1]));
+  return new Set(packageEntries(lock).map((entry) => entry.name));
 }
 
 function allowedLicenses(root) {
@@ -20,9 +51,14 @@ function allowedLicenses(root) {
   return new Set(gates.deps.allowedLicenses);
 }
 
+function bareName(pin) {
+  const at = pin.lastIndexOf("@");
+  return at > 0 ? pin.slice(0, at) : pin;
+}
+
 function waived(body, name) {
   const section = body.split("## Excepciones de gates")[1] ?? "";
-  return section.includes(name);
+  return section.includes(name) || section.includes(bareName(name));
 }
 
 export function review(names, registry, licenses, now, body) {
@@ -38,36 +74,103 @@ export function review(names, registry, licenses, now, body) {
       problems.push(`${name}: el registro npm no respondió`);
       continue;
     }
+    if (record.integrityMismatch) problems.push(`${name}: la integridad no coincide con el lockfile`);
     const age = now - Date.parse(record.first);
-    if (Number.isNaN(age) || age < 30 * DAY) problems.push(`${name}: la primera versión tiene menos de 30 días`);
+    if (Number.isNaN(age) || age < MIN_PACKAGE_AGE_DAYS * DAY) problems.push(`${name}: la primera versión tiene menos de 30 días`);
     if (!licenses.has(record.license)) problems.push(`${name}: licencia ${record.license} fuera de la allowlist`);
   }
   return problems;
 }
 
-async function lookup(name, root) {
-  const cache = join(root, "node_modules/.cache/npm-registry", `${name.replace("/", "__")}.json`);
-  if (existsSync(cache)) return JSON.parse(readFileSync(cache, "utf8"));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+export function versionRegistryUrl(name, version) {
+  const packageName = name.startsWith("@") ? name.replace("/", "%2F") : name;
+  return `https://registry.npmjs.org/${packageName}/${version}`;
+}
+
+export function cacheDirIsExternal(cacheDir, root) {
+  if (!cacheDir) return false;
+  const resolved = resolve(cacheDir);
+  const worktree = resolve(root);
+  return resolved !== worktree && !resolved.startsWith(worktree + sep);
+}
+
+export function trackedRegistryCache(root) {
   try {
-    const response = await fetch(`https://registry.npmjs.org/${name}`, { signal: controller.signal });
-    if (response.status === 404) return { responded: true, missing: true };
-    if (!response.ok) return { responded: false };
-    const payload = await response.json();
-    const stamps = Object.entries(payload.time ?? {}).filter(([key]) => key !== "created" && key !== "modified");
-    const first = stamps.map(([, value]) => value).sort()[0];
-    const version = payload["dist-tags"]?.latest;
-    const license = payload.versions?.[version]?.license ?? payload.license ?? "";
-    const record = { responded: true, first, license: String(license) };
-    mkdirSync(dirname(cache), { recursive: true });
-    writeFileSync(cache, JSON.stringify(record));
+    const listed = execFileSync("git", ["ls-files", "--", REGISTRY_CACHE_REL], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return listed.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function cacheFile(cacheDir, name, version, integrity) {
+  const safeIntegrity = String(integrity).replace(/[^A-Za-z0-9]/g, "_");
+  return join(cacheDir, `${name.replace("/", "__")}@${version}@${safeIntegrity}.json`);
+}
+
+export function readExternalCache(cacheDir, root, entry) {
+  if (!cacheDirIsExternal(cacheDir, root)) return null;
+  const file = cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
+  if (!existsSync(file)) return null;
+  try {
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    if (record.name !== entry.name || record.version !== entry.version || record.integrity !== entry.integrity) return null;
+    if (!record.responded || record.integrityMismatch) return null;
     return record;
   } catch {
-    return { responded: false };
+    return null;
+  }
+}
+
+async function fetchJson(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (response.status === HTTP_NOT_FOUND) return { missing: true };
+    if (!response.ok) return { failed: true };
+    return { payload: await response.json() };
+  } catch {
+    return { failed: true };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function firstPublished(payload) {
+  const stamps = Object.entries(payload.time ?? {}).filter(([key]) => key !== "created" && key !== "modified");
+  return stamps.map(([, value]) => value).sort()[0];
+}
+
+async function lookup(entry, root, cacheDir) {
+  const cached = readExternalCache(cacheDir, root, entry);
+  if (cached) return cached;
+  const versionDoc = await fetchJson(versionRegistryUrl(entry.name, entry.version));
+  if (versionDoc.missing) return { responded: true, missing: true };
+  if (versionDoc.failed || !versionDoc.payload) return { responded: false };
+  const packument = await fetchJson(`https://registry.npmjs.org/${entry.name.startsWith("@") ? entry.name.replace("/", "%2F") : entry.name}`);
+  if (packument.failed || !packument.payload) return { responded: false };
+  const license = String(versionDoc.payload.license ?? "");
+  const publishedIntegrity = String(versionDoc.payload.dist?.integrity ?? "");
+  const record = {
+    responded: true,
+    name: entry.name,
+    version: entry.version,
+    integrity: entry.integrity,
+    first: firstPublished(packument.payload),
+    license,
+    integrityMismatch: Boolean(entry.integrity) && publishedIntegrity !== entry.integrity,
+  };
+  if (cacheDirIsExternal(cacheDir, root)) {
+    const file = cacheFile(cacheDir, entry.name, entry.version, entry.integrity);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(record));
+  }
+  return record;
 }
 
 function selfTest() {
@@ -91,14 +194,44 @@ function selfTest() {
   const license = review(["copyleft"], registry, licenses, now, "");
   const excused = review(["copyleft"], registry, licenses, now, "## Excepciones de gates\ncopyleft\n");
   const fine = review(["ready"], registry, licenses, now, "");
-  if (young.length !== 1 || missing.length !== 1 || silent.length !== 1 || license.length !== 1 || excused.length !== 0 || fine.length !== 0) {
-    console.error({ young, missing, silent, license, excused, fine });
+  const pin = packageEntries("packages:\n  left-pad@1.2.3:\n    resolution: {integrity: sha512-aaa}\n")[0];
+  const pinned = review(
+    ["left-pad@1.2.3"],
+    { "left-pad@1.2.3": { responded: true, first: "2020-01-01T00:00:00.000Z", license: "GPL-3.0", version: pin.version } },
+    licenses,
+    now,
+    "",
+  );
+  const inside = readExternalCache(join(root, REGISTRY_CACHE_REL), root, {
+    name: "left-pad",
+    version: "1.0.0",
+    integrity: "sha512-aaa",
+  });
+  if (
+    young.length !== 1 ||
+    missing.length !== 1 ||
+    silent.length !== 1 ||
+    license.length !== 1 ||
+    excused.length !== 0 ||
+    fine.length !== 0 ||
+    pin?.version !== "1.2.3" ||
+    pin?.integrity !== "sha512-aaa" ||
+    pinned.length !== 1 ||
+    inside !== null ||
+    !versionRegistryUrl("@scope/left-pad", "1.2.3").endsWith("@scope%2Fleft-pad/1.2.3") ||
+    trackedRegistryCache(root)
+  ) {
+    console.error({ young, missing, silent, license, excused, fine, pin, pinned, inside });
     process.exit(1);
   }
   console.log("check-new-deps self-test ok");
 }
 
 async function live() {
+  if (trackedRegistryCache(process.cwd())) {
+    console.error("check-new-deps: la caché del registro está versionada");
+    process.exit(1);
+  }
   const baseArg = process.argv.indexOf("--base");
   const base = baseArg === -1 ? `origin/${process.env.GITHUB_BASE_REF ?? "main"}` : process.argv[baseArg + 1];
   let previous = "";
@@ -110,13 +243,22 @@ async function live() {
     process.exit(1);
   }
   const head = readFileSync("pnpm-lock.yaml", "utf8");
-  const novel = [...packageNames(head)].filter((name) => !packageNames(previous).has(name));
+  const previousPins = new Set(packageEntries(previous).map((entry) => `${entry.name}@${entry.version}`));
+  const novel = packageEntries(head).filter((entry) => !previousPins.has(`${entry.name}@${entry.version}`));
   const registry = {};
-  for (const name of novel) {
-    const record = await lookup(name, process.cwd());
-    registry[name] = record.missing ? undefined : record;
+  const cacheDir = process.env.NPM_REGISTRY_CACHE ?? "";
+  for (const entry of novel) {
+    const key = `${entry.name}@${entry.version}`;
+    const record = await lookup(entry, process.cwd(), cacheDir);
+    registry[key] = record.missing ? undefined : record;
   }
-  const problems = review(novel, registry, allowedLicenses(process.cwd()), Date.now(), process.env.PR_BODY ?? "");
+  const problems = review(
+    novel.map((entry) => `${entry.name}@${entry.version}`),
+    registry,
+    allowedLicenses(process.cwd()),
+    Date.now(),
+    process.env.PR_BODY ?? "",
+  );
   if (problems.length) {
     for (const line of problems) console.error(`check-new-deps: ${line}`);
     process.exit(1);

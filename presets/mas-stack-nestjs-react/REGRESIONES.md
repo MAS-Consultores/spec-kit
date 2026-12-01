@@ -274,7 +274,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
 | D22-01 | ningún stack exigía Conventional Commits 1.0.0 en la constitución | `tests/test_mas_conventional_commits.py`: tras `specify init --stack` de los seis stacks, `constitution.md` tiene el principio XI y la URL `https://www.conventionalcommits.org/en/v1.0.0/`. Falla en `fd079188`; pasa en esta rama |
-| D22-02 | specify, clarify, plan y tasks commiteaban `speckit.<fase>` | el mismo archivo: el `git commit -m` de cada skill cumple el formato y no queda `-m "speckit.` |
+| D22-02 | specify, clarify, plan y tasks commiteaban `speckit.<fase>` | el mismo archivo: el asunto Conventional Commits de cada skill se commitea con `git commit -F` y no queda `-m "speckit.` |
 | D22-03 | no había validador ni plantilla de CI | el mismo archivo: existen `check-commit-msg.sh`, `check-commit-msg.ps1` y `.specify/templates/ci/conventional-commits.yml` con `permissions: contents: read` |
 | D22-04 | un mensaje inválido podía commitearse | el mismo archivo: bash y PowerShell aceptan `feat: x`, `fix(api)!: x`, un pie `BREAKING CHANGE:`, `Merge 001-x` y `Revert "..."`; rechazan `speckit.specify`, `[Spec Kit] Add specification`, `Feat: x`, un tipo desconocido y una descripción vacía |
 | D22-05 | no había hook `commit-msg` | el mismo archivo, en un repo temporal con `core.hooksPath .githooks`: un commit inválido sale distinto de 0 y uno válido sale 0 |
@@ -360,6 +360,15 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D26-15 | `no-magic-numbers` era warning y `Number("14")` esquivaba el gate | el mismo archivo: `.oxlintrc.json` trae `error`, `lint:fast` termina en `oxlint --deny-warnings` y `DEFAULT_LOG_FILE_RETENTION_DAYS` es 14. `check-gate-gaming.mjs --self-test` falla el fixture `f-wrapped` y pasa justificado |
 | D26-16 | un criterio de aceptación podía quedar sin test, o un test citar un id inexistente | el mismo archivo: `check-spec-traceability.mjs --self-test` falla los fixtures `missing` y `unknown` y pasa `ok`. La plantilla de spec numera `AC-01`. `lint-gates.yml` corre el check con `if: always()` |
 | D26-17 | una dependencia nueva podía no existir, tener menos de 30 días o traer otra licencia | el mismo archivo: `check-new-deps.mjs --self-test` falla joven, ausente, registro caído y licencia fuera de `deps.allowedLicenses`, y pasa con MIT viejo o con `## Excepciones de gates`. Sin red |
+
+## Seguridad de revisión (v1.4.5-mas.4)
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D27-01 | el asunto del commit se interpolaba en un comando de shell | `tests/test_mas_v145_mas4.py`: los skills de fase e implement escriben `.git/COMMIT_MSG` y usan `git commit -F`; `auto-commit.sh` y `release-trigger.yml` no meten `${{ }}` ni el mensaje dentro de `git commit -m` |
+| D27-02 | publish-metrics descargaba el artefacto de cualquier run | el mismo archivo: `nestjs-react-metrics.yml` y `harness-weekly.yml` limitan `workflow_run` a su workflow de CI, `main`, `push`, `success` y el mismo repositorio, descargan solo `github.event.workflow_run.id`, y `acceptTelemetry` rechaza tamaño, esquema y caracteres de control antes de publicar. El job solo tiene `actions: read` y `contents: write` |
+| D27-03 | `check-new-deps.mjs` aceptaba una caché commiteada del registro | el mismo archivo: `readExternalCache` ignora una ruta dentro del worktree, `trackedRegistryCache` falla si `node_modules/.cache/npm-registry/` está en git, `.gitignore` la ignora y `lint-gates.yml` restaura `actions/cache` con `hashFiles('pnpm-lock.yaml')` |
+| D27-04 | la licencia se leía de `dist-tags.latest` y no de la versión pineada | el mismo archivo: `versionRegistryUrl` apunta a `registry.npmjs.org/<pkg>/<version>`, el lock aporta versión e integridad, y `review` rechaza la licencia de esa versión |
 
 ## Versiones probadas
 
