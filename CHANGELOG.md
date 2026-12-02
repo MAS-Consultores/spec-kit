@@ -2,6 +2,10 @@
 
 <!-- insert new changelog below this comment -->
 
+## Unreleased — CI minutos (1/3)
+
+El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`. `minimatch` 11.0.0–11.0.6 (GHSA-cf2h-pxjq-68xw, vía `@nestjs/cli`) queda fijado en `11.0.7`.
+
 ## [1.4.5+mas.4] - 2026-12-01
 
 Parche de seguridad del preset `nestjs-react` y de los commits del fork. La extensión git pasa a 1.0.11 porque el commit deja de interpolar el mensaje en el shell. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada. `writeRolledLog` no resuelve hasta `logger.flush` y el `finish` del archivo, así el spec de logging no lee una línea a medias.

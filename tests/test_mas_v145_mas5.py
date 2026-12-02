@@ -1,0 +1,134 @@
+"""Regresiones del recorte de minutos de CI (1/3). Fallan en main antes de este cambio."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+REFERENCE = REPO / "presets" / "mas-stack-nestjs-react" / "reference"
+WORKFLOWS = REFERENCE / ".github" / "workflows"
+PUBLISH = {"harness-weekly.yml"}
+
+
+def _load(name: str) -> tuple[dict, str]:
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    return yaml.safe_load(text), text
+
+
+def _trigger(document: dict) -> dict:
+    trigger = document.get("on", document.get(True))
+    assert isinstance(trigger, dict)
+    return trigger
+
+
+def test_d28_01_concurrency_cancels_except_publish() -> None:
+    names = sorted(path.name for path in WORKFLOWS.glob("*.yml"))
+    assert "harness-weekly.yml" in names
+    assert "ci.yml" in names
+    for name in names:
+        document, text = _load(name)
+        if name in PUBLISH:
+            assert "publish-metrics:" in text
+            assert "cancel-in-progress" not in text
+            continue
+        concurrency = document["concurrency"]
+        assert concurrency["cancel-in-progress"] is True
+        assert "github.workflow" in concurrency["group"]
+        assert "github.event.pull_request.number" in concurrency["group"]
+        assert document["permissions"]["contents"] == "read"
+
+
+def test_d28_02_verify_gates_the_expensive_jobs_and_audit_is_not_duplicated() -> None:
+    document, text = _load("ci.yml")
+    assert document["jobs"]["integration"]["needs"] == ["verify"]
+    assert document["jobs"]["upgrade-datos"]["needs"] == ["verify"]
+    assert "pnpm audit" not in text
+    security, security_text = _load("security.yml")
+    assert "pnpm audit" in security_text
+    assert "semgrep" in security_text
+    assert security["permissions"]["contents"] == "read"
+
+
+def test_d28_03_cheap_gates_share_one_job_and_one_install() -> None:
+    document, text = _load("lint-gates.yml")
+    assert list(document["jobs"]) == ["lint-gates"]
+    assert text.count("pnpm install --frozen-lockfile") == 1
+    assert text.index("id: gitleaks") < text.index("id: commits")
+    assert text.index("id: commits") < text.index("id: pr-hygiene")
+    assert text.index("id: pr-hygiene") < text.index("id: oxlint")
+    assert text.index("id: oxlint") < text.index("id: madge")
+    assert "check-pr-body.sh" in text
+    assert "check-commits.mjs" in text
+    assert "gitleaks detect" in text
+    assert "check-gate-gaming.mjs" in text
+    assert "check-spec-traceability.mjs" in text
+    assert "check-new-deps.mjs" in text
+    for name in ("gitleaks.yml", "commits.yml"):
+        trigger = _trigger(_load(name)[0])
+        assert "pull_request" not in trigger
+        assert "workflow_dispatch" in trigger
+
+
+def test_d28_05_docs_skip_and_push_is_light_and_pnpm_is_cached() -> None:
+    document, text = _load("ci.yml")
+    assert "specs/" in text and "docs/" in text and r"\.md$" in text and r"\.mdx$" in text
+    verify = document["jobs"]["verify"]
+    setup = next(step for step in verify["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
+    assert setup["with"]["cache"] == "pnpm"
+    assert setup["with"]["node-version-file"] == ".nvmrc"
+    assert document["jobs"]["post-merge"]["if"] == "github.event_name == 'push'"
+    assert verify["if"] == "github.event_name == 'pull_request'"
+    trigger = _trigger(document)
+    assert trigger["push"]["branches"] == ["testing", "main"]
+    assert "pull_request" in trigger
+
+
+def test_d28_06_visual_is_not_a_pull_request_check() -> None:
+    document, text = _load("visual.yml")
+    trigger = _trigger(document)
+    assert "pull_request" not in trigger
+    assert "workflow_dispatch" in trigger
+    assert "schedule" in trigger
+    assert "screenshot" not in text
+    assert "toHaveScreenshot" not in text
+    assert "page.screenshot" not in text
+    assert "check-visual-policy.mjs" in text
+
+
+def test_d28_10_install_and_build_are_shared() -> None:
+    document, text = _load("ci.yml")
+    assert text.count("pnpm install --frozen-lockfile") == 1
+    assert "upload-artifact@" in text
+    assert text.count("download-artifact@") == 2
+    assert "name: ci-workspace" in text
+    assert "hashFiles('pnpm-lock.yaml'" in text
+    assert "node-26.13.1" in text
+    verify = document["jobs"]["verify"]
+    assert any(step.get("name") == "Build" for step in verify["steps"])
+    assert any(step.get("name") == "Publicar install y build" for step in verify["steps"])
+
+
+def test_d28_12_minimatch_11_is_outside_the_vulnerable_range() -> None:
+    workspace = (REFERENCE / "pnpm-workspace.yaml").read_text(encoding="utf-8")
+    assert '"minimatch@>=11.0.0 <11.0.7": "11.0.7"' in workspace
+    lock = (REFERENCE / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    for version in ("11.0.0", "11.0.1", "11.0.2", "11.0.3", "11.0.4", "11.0.5", "11.0.6"):
+        assert f"minimatch@{version}:" not in lock
+        assert f"minimatch: {version}\n" not in lock
+    assert "minimatch: 11.0.7" in lock
+
+
+def test_d28_13_build_cache_cannot_publish_a_stale_dist() -> None:
+    document, _text = _load("ci.yml")
+    steps = document["jobs"]["verify"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Caché de builds") < names.index("Build")
+    assert names.index("Build") < names.index("Publicar install y build")
+    cache = next(step for step in steps if step.get("name") == "Caché de builds")
+    key = cache["with"]["key"]
+    assert "pnpm-lock.yaml" in key
+    assert "apps/**/*.ts" in key
+    assert "packages/**/*.ts" in key
+    assert "node-26.13.1" in key

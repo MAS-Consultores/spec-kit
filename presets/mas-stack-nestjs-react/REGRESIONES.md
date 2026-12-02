@@ -380,6 +380,19 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D27-13 | `integrityMismatch: false` guardado en la caché ocultaba otra integridad | la caché no se cree ese booleano: `publishedIntegrity` se compara con la integridad del lock al leer y otra vez en `review` |
 | D27-14 | una integridad distinta a la del lock podía acompañar `integrityMismatch: false` | `cachedRecordIsValid` exige que `integrity` y `publishedIntegrity` sean la del lock. Si no, `readExternalCache` devuelve null y `review` no aprueba |
 
+## Minutos de CI (v1.4.5-mas.5)
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D28-01 | ningún workflow cancelaba la corrida anterior, o un workflow que publica también cancelaba | `tests/test_mas_v145_mas5.py`: cada YAML del esqueleto trae `cancel-in-progress: true`, salvo `harness-weekly.yml` (`publish-metrics`), que no trae esa clave |
+| D28-02 | `integration` y `upgrade-datos` corrían aunque `verify` fallara, y `ci.yml` repetía `pnpm audit` | el mismo archivo: `ci.yml` declara `needs: [verify]` en esos dos jobs y no contiene `pnpm audit`. `security.yml` sí lo contiene |
+| D28-03 | cuatro jobs de lint y los gates baratos pedían cada uno su install | el mismo archivo: `lint-gates.yml` tiene un solo job y, en ese orden, gitleaks, commits, pr-hygiene, oxlint y madge. `gitleaks.yml` y `commits.yml` no se disparan en `pull_request` |
+| D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corre solo `post-merge` |
+| D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
+| D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `verify` publica `ci-workspace` y `integration` y `upgrade-datos` lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
+| D28-12 | `@nestjs/cli` arrastraba `minimatch` 11.0.5, dentro de GHSA-cf2h-pxjq-68xw | el mismo archivo: el override `minimatch@>=11.0.0 <11.0.7` fija `11.0.7` y el lockfile no resuelve `11.0.0`–`11.0.6` |
+| D28-13 | la caché de `dist` se restauraba después de `pnpm build` y la clave no incluía las fuentes | el mismo archivo: `Caché de builds` va antes de `Build`, y la clave incluye el lockfile, `apps/**/*.ts`, `packages/**/*.ts` y Node 26.13.1 |
+
 ## Versiones probadas
 
 `specify init --stack nestjs-react` copia `pnpm-lock.yaml` y los `package.json` del esqueleto a `.specify/reference/`. Lo comprueba `test_reference_lockfile_is_what_init_installs`. El job `reference` hace `pnpm install --frozen-lockfile` sobre esa copia. Renovate solo actualiza el esqueleto (`renovate.json`); ese PR tiene que pasar este workflow. Así se cumple «última estable» sin resolver versiones en cada proyecto.

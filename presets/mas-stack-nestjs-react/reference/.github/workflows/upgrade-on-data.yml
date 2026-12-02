@@ -3,8 +3,14 @@ name: Upgrade on existing data
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Pull requests run this gate as upgrade-datos in ci.yml, after verify.
+# workflow_dispatch keeps the same steps for a manual rerun. It does not publish.
 on:
-  pull_request:
+  workflow_dispatch:
 
 # Generated projects copy this file from `.specify/reference/.github/workflows/upgrade-on-data.yml`.
 # It is not a production seed. It migrates the base branch, runs `pnpm db:seed` against that

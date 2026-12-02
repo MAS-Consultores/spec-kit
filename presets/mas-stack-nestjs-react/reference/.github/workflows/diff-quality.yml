@@ -3,6 +3,10 @@ name: Diff quality
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
 
@@ -22,12 +26,25 @@ jobs:
       - name: Fetch the PR base
         run: git fetch origin "${GITHUB_BASE_REF}"
 
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
+      - name: Classify the diff
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
+          if [ -z "${base}" ]; then
+            echo "mode=code" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code="$(git diff --name-only "${base}" HEAD | grep -Ev '(^|/)specs/|(^|/)docs/|\.md$|\.mdx$' || true)"
+          if [ -n "${code}" ]; then
+            echo "mode=code" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=docs" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Enable Corepack without writing to /usr
+      - name: Activate pnpm
+        if: steps.scope.outputs.mode == 'code'
         shell: bash
         run: |
           set -euo pipefail
@@ -35,21 +52,34 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           npm i -g corepack@latest
           corepack enable
+          corepack prepare pnpm@12.18.0 --activate
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Set up Node
+        if: steps.scope.outputs.mode == 'code'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
       - name: Install
+        if: steps.scope.outputs.mode == 'code'
         run: pnpm install --frozen-lockfile
 
       - name: Adoption rules on the PR diff
+        if: steps.scope.outputs.mode == 'code'
         run: node scripts/check-diff-quality.mjs
 
       - name: Diff coverage gate
+        if: steps.scope.outputs.mode == 'code'
         run: node scripts/check-diff-coverage.mjs --gate
 
       - name: Build
+        if: steps.scope.outputs.mode == 'code'
         run: pnpm build
 
       - name: Bundle size
+        if: steps.scope.outputs.mode == 'code'
         run: node scripts/check-size-budget.mjs --require-bundle
 
   mutation:
@@ -63,12 +93,7 @@ jobs:
       - name: Fetch the PR base
         run: git fetch origin "${GITHUB_BASE_REF}"
 
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-
-      - name: Enable Corepack without writing to /usr
+      - name: Activate pnpm
         shell: bash
         run: |
           set -euo pipefail
@@ -76,7 +101,14 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           npm i -g corepack@latest
           corepack enable
+          corepack prepare pnpm@12.18.0 --activate
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
