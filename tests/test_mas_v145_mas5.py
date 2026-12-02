@@ -105,7 +105,7 @@ def test_d28_10_install_and_build_are_shared() -> None:
     assert "upload-artifact@" in text
     assert text.count("download-artifact@") >= 2
     assert "name: ci-workspace" in text
-    assert "hashFiles('pnpm-lock.yaml')" in text
+    assert "hashFiles('pnpm-lock.yaml'" in text
     assert "node-26.13.1" in text
     prepare = document["jobs"]["prepare"]
     assert any(step.get("name") == "Build" for step in prepare["steps"])
@@ -143,3 +143,17 @@ def test_d28_12_minimatch_11_is_outside_the_vulnerable_range() -> None:
         assert f"minimatch@{version}:" not in lock
         assert f"minimatch: {version}\n" not in lock
     assert "minimatch: 11.0.7" in lock
+
+
+def test_d28_13_build_cache_cannot_publish_a_stale_dist() -> None:
+    document, _text = _load("ci.yml")
+    steps = document["jobs"]["verify"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Caché de builds") < names.index("Build")
+    assert names.index("Build") < names.index("Publicar install y build")
+    cache = next(step for step in steps if step.get("name") == "Caché de builds")
+    key = cache["with"]["key"]
+    assert "pnpm-lock.yaml" in key
+    assert "apps/**/*.ts" in key
+    assert "packages/**/*.ts" in key
+    assert "node-26.13.1" in key
