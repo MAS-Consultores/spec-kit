@@ -46,7 +46,7 @@ def test_d28_01_concurrency_cancels_except_publish() -> None:
 def test_d28_02_verify_gates_the_expensive_jobs_and_audit_is_not_duplicated() -> None:
     document, text = _load("ci.yml")
     assert document["jobs"]["integration-shard"]["needs"] == ["verify"]
-    assert document["jobs"]["integration"]["needs"] == ["integration-shard"]
+    assert document["jobs"]["integration"]["needs"] == ["verify", "integration-shard"]
     assert document["jobs"]["upgrade-datos"]["needs"] == ["verify"]
     assert "pnpm audit" not in text
     security, security_text = _load("security.yml")
@@ -108,7 +108,7 @@ def test_d28_10_install_and_build_are_shared() -> None:
     assert "upload-artifact@" in text
     assert text.count("download-artifact@") >= 2
     assert "name: ci-workspace" in text
-    assert "hashFiles('pnpm-lock.yaml')" in text
+    assert "hashFiles('pnpm-lock.yaml'" in text
     assert "node-26.13.1" in text
     prepare = document["jobs"]["prepare"]
     assert any(step.get("name") == "Build" for step in prepare["steps"])
@@ -121,7 +121,7 @@ def test_d28_11_affected_tests_shards_and_caches() -> None:
     assert "github.base_ref" in text
     assert "origin/main" not in text.split("ci-test-plan")[0]
     assert _trigger(document)["schedule"][0]["cron"] == "30 6 * * *"
-    assert document["jobs"]["unit"]["strategy"]["matrix"]["shard"] == ["1/2", "2/2"]
+    assert document["jobs"]["unit"]["strategy"]["matrix"]["shard"] == ["1", "2"]
     assert document["jobs"]["verify"]["needs"] == ["prepare", "unit"]
     assert "CI_AFFECTED" in text
     assert "vitest-${{ hashFiles('pnpm-lock.yaml') }}-5.1.0" in text
@@ -299,3 +299,55 @@ def test_d28_12_minimatch_11_is_outside_the_vulnerable_range() -> None:
         assert f"minimatch@{version}:" not in lock
         assert f"minimatch: {version}\n" not in lock
     assert "minimatch: 11.0.7" in lock
+
+
+def test_d28_13_build_cache_cannot_publish_a_stale_dist() -> None:
+    document, _text = _load("ci.yml")
+    job = document["jobs"]["prepare"] if "prepare" in document["jobs"] else document["jobs"]["verify"]
+    steps = job["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Caché de builds") < names.index("Build")
+    assert names.index("Build") < names.index("Publicar install y build")
+    cache = next(step for step in steps if step.get("name") == "Caché de builds")
+    key = cache["with"]["key"]
+    assert "pnpm-lock.yaml" in key
+    assert "apps/**/*.ts" in key
+    assert "packages/**/*.ts" in key
+    assert "node-26.13.1" in key
+
+
+def test_d28_14_integration_fails_when_verify_fails() -> None:
+    document, text = _load("ci.yml")
+    job = document["jobs"]["integration"]
+    assert job["needs"] == ["verify", "integration-shard"]
+    step = next(step for step in job["steps"] if step.get("name") == "Juntar shards")
+    script = step["run"]
+    assert 'SHARD_RESULT}" = "skipped"' in script or "SHARD_RESULT" in script
+    assert "VERIFY_RESULT" in script
+    assert "docs" in script
+    assert "PR_DRAFT" in script
+    assert '|| test "${{ needs.integration-shard.result }}" = "skipped"' not in text
+
+
+def test_d28_15_unit_uses_the_same_node_as_the_install() -> None:
+    document, _text = _load("ci.yml")
+    setup = next(
+        step
+        for step in document["jobs"]["unit"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/setup-node")
+    )
+    assert setup["with"]["node-version-file"] == ".nvmrc"
+    assert setup["with"]["cache"] == "pnpm"
+
+
+def test_d28_16_diff_coverage_keeps_every_shard_lcov() -> None:
+    document, text = _load("ci.yml")
+    upload = next(
+        step
+        for step in document["jobs"]["unit"]["steps"]
+        if step.get("name") == "Publicar lcov del shard"
+    )
+    assert upload["with"]["name"] == "lcov-${{ matrix.shard }}"
+    assert "merge-multiple: true" not in text
+    measure = next(step for step in document["jobs"]["verify"]["steps"] if step.get("name") == "Medir la cobertura del diff")
+    assert "find lcov-shards" in measure["run"]
