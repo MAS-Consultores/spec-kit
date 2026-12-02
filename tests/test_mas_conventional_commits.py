@@ -118,7 +118,9 @@ def test_d22_02_phase_commits_are_conventional(projects: dict[str, Path]) -> Non
     for stack, project in projects.items():
         for phase, message in PHASE_MESSAGES.items():
             text = _skill(project, phase)
-            assert f'git commit -m "{message}"' in text, f"{stack} {phase}"
+            assert message in text, f"{stack} {phase}"
+            assert "git commit -F .git/COMMIT_MSG" in text, f"{stack} {phase}"
+            assert 'git commit -m "' not in text, f"{stack} {phase}"
             assert 'git commit -m "speckit.' not in text, f"{stack} {phase}"
             if bash is None:
                 continue

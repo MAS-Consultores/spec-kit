@@ -2,6 +2,10 @@
 
 <!-- insert new changelog below this comment -->
 
+## [1.4.5+mas.4] - 2026-12-01
+
+Parche de seguridad del preset `nestjs-react` y de los commits del fork. La extensión git pasa a 1.0.11 porque el commit deja de interpolar el mensaje en el shell. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada. `writeRolledLog` no resuelve hasta `logger.flush` y el `finish` del archivo, así el spec de logging no lee una línea a medias.
+
 ## [1.4.5+mas.3] - 2026-11-27
 
 Parche del preset `nestjs-react` y del desempate de `specify preset list`. Oxlint corre `no-magic-numbers` en error, `max-lines`, `max-params` y `complexity`. El historial de harness vive en la rama `metrics`. Los logs de la API son JSON con pino y, si `LOG_FILE` tiene ruta, archivo rotado. Cada criterio de aceptación lleva un id que los tests citan. Una dependencia nueva se comprueba contra npm, 30 días y la allowlist de licencias.
