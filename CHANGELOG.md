@@ -4,7 +4,7 @@
 
 ## [1.4.5+mas.5] - 2026-12-02
 
-Tercer corte. Stryker sigue en `--incremental` con el mismo `thresholds.break` y solo corre, e instala, si el diff tiene código mutable. El job `mutation` espera a `diff-quality`. En un pull request borrador no corren mutation, diff-quality ni los e2e que no son critical; arrancan en `ready_for_review` y el check obligatorio termina en skipped. verify, lint-gates, security y e2e-critical sí corren en borrador. La constitución pasa a 1.3.0. Las cuatro reglas (lint y tests locales, push con avance, borrador hasta el final, un PR por funcionalidad) quedan en la constitución del stack, en `AGENTS.md` y en `.cursor/rules/ci-minutes.mdc`, y `specify preset update` las repone.
+Tercer corte. Stryker sigue en `--incremental` con el mismo `thresholds.break` y solo corre, e instala, si el diff tiene código mutable. El job `mutation` espera a `diff-quality`. En un pull request borrador no corren mutation, diff-quality ni los e2e que no son critical; arrancan en `ready_for_review` y el check obligatorio termina en skipped. verify, lint-gates, security y e2e-critical sí corren en borrador. La constitución pasa a 1.3.0. La sección `## Flujo de agentes` (ocho puntos, el mismo texto) queda en la constitución del stack, en `AGENTS.md` y en `.cursor/rules/ci-minutes.mdc`, y `specify preset update` la repone. `pnpm lint:fast` y `pnpm typecheck` ya están en el `package.json` raíz. El `.gitignore` ignora `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.
 
 ## Unreleased — CI minutos (2/3)
 

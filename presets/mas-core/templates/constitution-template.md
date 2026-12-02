@@ -507,7 +507,13 @@ A new push is justified only by a new commit that addresses the failure.
 This obligation does not weaken a gate: a red local verify still blocks the push,
 and CI still runs the same standards.
 
-Corre `pnpm lint` y los tests en local antes de cada push.
-Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.
-Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.
-Un pull request por funcionalidad, sin juntar features.
+## Flujo de agentes
+
+1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
+3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
+4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.
+5. Un PR por funcionalidad, sin juntar features; si crece mucho, proponer dividirlo.
+6. Descripción del PR con Qué cambia, Por qué, Cómo probar y Tests (no basta el resumen de CodeRabbit). Que sea coherente con .github/pull_request_template.md y con la regla de PR existente.
+7. Nada de commits sueltos de "fix CI": si el CI falla, juntar los arreglos y avisar antes de volver a hacer push.
+8. No subir archivos basura (Zone.Identifier, .env, builds). El .gitignore cubre `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.

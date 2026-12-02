@@ -188,12 +188,20 @@ def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
 
 _PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
 _DRAFT_IF = "github.event.pull_request.draft == false"
-_CI_POINTS = (
-    "Corre `pnpm lint` y los tests en local antes de cada push.",
-    "Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.",
-    "Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.",
-    "Un pull request por funcionalidad, sin juntar features.",
-)
+
+
+def _agent_flow(text: str) -> str:
+    lines = text.splitlines()
+    start = lines.index("## Flujo de agentes")
+    block = [lines[start]]
+    for line in lines[start + 1 :]:
+        if line[:1].isdigit():
+            block.append(line)
+            continue
+        if line.strip() == "":
+            continue
+        break
+    return "\n".join(block) + "\n"
 
 
 def test_d28_08_heavy_jobs_wait_until_the_pull_request_is_ready() -> None:
@@ -217,9 +225,29 @@ def test_d28_09_ci_rules_ship_with_the_preset_and_survive_update(tmp_path: Path)
     agents = (REFERENCE / "AGENTS.md").read_text(encoding="utf-8")
     rule = (REPO / "presets/mas-stack-nestjs-react/templates/ci-minutes.mdc").read_text(encoding="utf-8")
     stack = (REPO / "presets/mas-stack-nestjs-react/templates/constitution-template-append.md").read_text(encoding="utf-8")
-    for text in (agents, rule, stack):
-        for point in _CI_POINTS:
-            assert point in text
+    flow = _agent_flow(agents)
+    assert flow == _agent_flow(rule) == _agent_flow(stack)
+    for number in range(1, 9):
+        assert f"{number}. " in flow
+    assert "NO hacer push hasta que el usuario lo indique" in flow
+    assert "pnpm verify" in flow
+    assert "pnpm lint:fast" in flow and "pnpm typecheck" in flow
+    assert "vitest run --changed origin/<rama base>" in flow
+    assert "Ready for review solo cuando el usuario lo indique" in flow
+    assert "proponer dividirlo" in flow
+    assert "pull_request_template.md" in flow
+    assert 'commits sueltos de "fix CI"' in flow
+    assert "*:Zone.Identifier" in flow
+    package = json.loads((REFERENCE / "package.json").read_text(encoding="utf-8"))
+    assert "lint:fast" in package["scripts"]
+    assert "typecheck" in package["scripts"]
+    assert "oxlint" in package["scripts"]["lint:fast"]
+    ignored = (REFERENCE / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "*:Zone.Identifier" in ignored
+    assert ".env*" in ignored
+    assert "!.env.example" in ignored
+    assert "dist" in ignored
+    assert "build" in ignored
     updater = (REPO / "src/specify_cli/presets/command_update.py").read_text(encoding="utf-8")
     assert "_install_ci_minutes_rule" in updater
 
@@ -255,5 +283,4 @@ def test_d28_09_ci_rules_ship_with_the_preset_and_survive_update(tmp_path: Path)
         os.chdir(previous)
     assert updated.exit_code == 0, updated.output
     refreshed = installed.read_text(encoding="utf-8")
-    for point in _CI_POINTS:
-        assert point in refreshed
+    assert _agent_flow(refreshed) == flow
