@@ -9,6 +9,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [testing, main]
   schedule:
@@ -240,7 +241,7 @@ jobs:
 
   integration-shard:
     needs: [verify]
-    if: github.event_name == 'pull_request' && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -321,7 +322,7 @@ jobs:
 
   integration:
     needs: [integration-shard]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Juntar shards
@@ -329,7 +330,7 @@ jobs:
 
   upgrade-datos:
     needs: [verify]
-    if: github.event_name == 'pull_request' && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
     runs-on: ubuntu-latest
     services:
       postgres:

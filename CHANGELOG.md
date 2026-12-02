@@ -2,6 +2,10 @@
 
 <!-- insert new changelog below this comment -->
 
+## [1.4.5+mas.5] - 2026-12-02
+
+Tercer corte. Stryker sigue en `--incremental` con el mismo `thresholds.break` y solo corre, e instala, si el diff tiene código mutable. El job `mutation` espera a `diff-quality`. En un pull request borrador no corren mutation, diff-quality ni los e2e que no son critical; arrancan en `ready_for_review` y el check obligatorio termina en skipped. verify, lint-gates, security y e2e-critical sí corren en borrador. La constitución pasa a 1.3.0. Las cuatro reglas (lint y tests locales, push con avance, borrador hasta el final, un PR por funcionalidad) quedan en la constitución del stack, en `AGENTS.md` y en `.cursor/rules/ci-minutes.mdc`, y `specify preset update` las repone.
+
 ## Unreleased — CI minutos (2/3)
 
 En un pull request que no apunta a `main` ni a `master`, Vitest corre con `--changed origin/<base>`. La base es `github.base_ref`. Si un archivo de producto cambiado no tiene test hermano, corre la suite completa: el gate no pasa con cobertura cero. La cobertura del diff (≥ 80 %) usa el lcov de esos tests. El ratchet global y `quality-baseline` solo corren con la suite completa (push, cron `30 6 * * *` o PR a `main`/`master`) y un PR no ejecuta `--update`. Los jobs `verify`, `integration` y `e2e-critical` agregan shards `--shard` y fallan si falla alguno. Hay caché de Vitest 5.1.0 y de los navegadores de Playwright, clavadas al lockfile.

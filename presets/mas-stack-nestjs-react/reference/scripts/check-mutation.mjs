@@ -4,6 +4,7 @@
  * configured module must be on the stryker mutate list and meet the threshold.
  *
  *   node scripts/check-mutation.mjs --self-test
+ *   node scripts/check-mutation.mjs --has-mutable
  *   node scripts/check-mutation.mjs --run
  *
  * The diff is `merge-base(HEAD, base)..HEAD`, not the dirty working tree.
@@ -12,7 +13,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -300,6 +301,14 @@ function main() {
   }
   const plan = mutationPlan(gates, diff.files);
   for (const warning of plan.warnings) console.log(`warn ${warning}`);
+  if (process.argv.includes("--has-mutable")) {
+    const run = plan.mutate.length > 0;
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
+    }
+    console.log(`mutable=${run} threshold ${plan.threshold}`);
+    return;
+  }
   if (plan.mutate.length === 0) {
     console.log(`mutation: sin archivos mutables en el diff (base ${diff.base})`);
     return;

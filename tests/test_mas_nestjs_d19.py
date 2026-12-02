@@ -369,7 +369,7 @@ def test_d19_08_mutation_job_is_blocking_and_verify_skips_stryker(tmp_path: Path
     assert "pull_request" in trigger
     job = document["jobs"]["mutation"]
     assert job.get("continue-on-error") in (None, False)
-    assert "if" not in job
+    assert job.get("if") == "github.event.pull_request.draft == false"
     runs = []
     for step in job["steps"]:
         assert step.get("continue-on-error") in (None, False)

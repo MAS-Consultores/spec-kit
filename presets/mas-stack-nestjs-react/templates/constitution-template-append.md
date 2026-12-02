@@ -435,3 +435,12 @@ Zod schemas in `packages/contracts` are the ONLY validation source:
 - Validate on BOTH frontend and backend
 - Request schemas strict; response schemas strip unknown
 - RFC 9457 Problem Details for errors
+
+### CI minutes
+
+Corre `pnpm lint` y los tests en local antes de cada push.
+Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.
+Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.
+Un pull request por funcionalidad, sin juntar features.
+
+Agents MUST run `pnpm verify` locally and see it pass before `git push`. Do not re-run GitHub Actions when the log and the tree are unchanged. Workflow concurrency may cancel a superseded run. It MUST NOT cancel a workflow that publishes or writes (`release`, `publish-metrics`). `visual.yml` is nightly or manual and MUST NOT take screenshots. Mutation, diff-quality, and e2e that are not critical do not run on a draft pull request; they start on `ready_for_review`. verify, lint-gates, security, and e2e-critical still run on a draft. Mutation stays at its configured threshold. None of these timing rules lower a lint rule, a ratchet, a coverage floor, or a security gate.

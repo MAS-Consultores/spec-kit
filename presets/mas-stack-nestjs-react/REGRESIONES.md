@@ -391,6 +391,9 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
 | D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `prepare` publica `ci-workspace` y los jobs que lo necesitan lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
 | D28-11 | cada pull request corría la suite entera, sin shards ni caché de Vitest o Playwright | el mismo archivo: `ci-test-plan.mjs` elige `--changed origin/<github.base_ref>` y cae a la suite completa si falta un test, si la base es `main`/`master`, en push o en el cron. `verify`, `integration` y `e2e-critical` agregan los shards. La cobertura del diff reutiliza el lcov afectado y no acepta un archivo vacío |
+| D28-04 | Stryker corría e instalaba aunque el diff no tuviera código mutable, o el umbral bajaba | `tests/test_mas_v145_mas5.py`: el job `mutation` tiene `needs: [diff-quality]`, el install y `--run` dependen de `--has-mutable`, y `thresholds.break` sigue en `plan.threshold` con `--incremental` |
+| D28-08 | mutation, diff-quality y los e2e que no son critical corrían también en un pull request borrador | el mismo archivo: esos jobs tienen `github.event.pull_request.draft == false`. El trigger incluye `ready_for_review`. verify, lint-gates, security y e2e-critical no usan ese `if` |
+| D28-09 | el preset no decía lint local, push con avance, borrador ni un PR por funcionalidad, y `preset update` no reponía la regla | el mismo archivo: las cuatro frases están en `AGENTS.md`, `ci-minutes.mdc` y la constitución del stack. Tras `preset update` de un repo ya inicializado, `.cursor/rules/ci-minutes.mdc` vuelve a traerlas |
 
 ## Versiones probadas
 
