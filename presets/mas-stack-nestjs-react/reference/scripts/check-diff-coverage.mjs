@@ -142,8 +142,15 @@ export function gitDiffFailureText(error) {
 
 function runGate() {
   const root = projectRoot();
-  execFileSync("pnpm", ["--filter", "@demo/api", "test:coverage"], { cwd: root, stdio: "inherit" });
   const lcovPath = join(root, "apps/api/coverage/lcov.info");
+  if (process.env.CI_AFFECTED === "1") {
+    if (!existsSync(lcovPath) || readFileSync(lcovPath, "utf8").trim() === "") {
+      console.error("check-diff-coverage: la suite afectada no dejó lcov; no se acepta cobertura cero");
+      process.exit(1);
+    }
+  } else {
+    execFileSync("pnpm", ["--filter", "@demo/api", "test:coverage"], { cwd: root, stdio: "inherit" });
+  }
   if (!existsSync(lcovPath)) {
     console.error("check-diff-coverage: --gate no encontró apps/api/coverage/lcov.info");
     process.exit(1);
