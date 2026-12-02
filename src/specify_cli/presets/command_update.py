@@ -105,18 +105,3 @@ def preset_update(
         console.print(f"[red]Error:[/red] {_escape_markup(str(error))}")
         report_add_failure()
         raise typer.Exit(1)
-
-    if preset_id == "mas-stack-nestjs-react":
-        from ..mas import _install_ci_minutes_rule
-
-        integration = ""
-        options = project_root / ".specify" / "init-options.json"
-        if options.is_file():
-            import json
-
-            try:
-                integration = json.loads(options.read_text(encoding="utf-8")).get("integration") or ""
-            except ValueError:
-                integration = ""
-        if integration == "cursor-agent":
-            _install_ci_minutes_rule(project_root)

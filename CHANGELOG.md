@@ -2,9 +2,9 @@
 
 <!-- insert new changelog below this comment -->
 
-## [1.4.5+mas.5] - 2026-12-02
+## Unreleased — CI minutos (1/3)
 
-El preset `nestjs-react` gasta menos minutos de GitHub Actions. Los workflows del esqueleto cancelan corridas obsoletas, salvo los que publican. `integration` y `upgrade-datos` esperan a `verify`. Los gates baratos comparten un install. La mutación corre solo si el diff tiene código mutable y mantiene el umbral. `visual.yml` sale del pull request. La constitución pasa a 1.3.0: el agente corre `pnpm verify` antes de pushear y no relanza CI sin un cambio. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`.
+El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`.
 
 ## [1.4.5+mas.4] - 2026-12-01
 

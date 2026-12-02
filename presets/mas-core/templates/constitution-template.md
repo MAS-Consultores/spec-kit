@@ -490,24 +490,7 @@ MINOR for new principles or materially expanded obligations, and PATCH for
 clarifications that do not alter enforcement. Principles XII and XIII are a
 MINOR bump from the previous template baseline (1.1.0 to 1.2.0). Version 1.2.1
 clarifies that the agent creates the pull request with the project template
-when the developer accepts, and that this step stays non-blocking. Version 1.3.0
-adds the obligation to spend CI minutes only when a local run has not already
-produced the same evidence. Quality gates, thresholds, and blocking rules do
-not change. Maintainers edit this template directly; do not amend it by running
-`/speckit.constitution`.
+when the developer accepts, and that this step stays non-blocking. Maintainers
+edit this template directly; do not amend it by running `/speckit.constitution`.
 
-**Version**: 1.3.0 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-
-## CI minutes
-
-Agents MUST run the stack verify command locally and see it pass before pushing.
-On the NestJS + React stack that command is `pnpm verify`. Agents MUST NOT
-re-run GitHub Actions when the failed log is unchanged and the tree is unchanged.
-A new push is justified only by a new commit that addresses the failure.
-This obligation does not weaken a gate: a red local verify still blocks the push,
-and CI still runs the same standards.
-
-Corre `pnpm lint` y los tests en local antes de cada push.
-Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.
-Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.
-Un pull request por funcionalidad, sin juntar features.
+**Version**: 1.2.1 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
