@@ -391,6 +391,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
 | D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `verify` publica `ci-workspace` y `integration` y `upgrade-datos` lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
 | D28-12 | `@nestjs/cli` arrastraba `minimatch` 11.0.5, dentro de GHSA-cf2h-pxjq-68xw | el mismo archivo: el override `minimatch@>=11.0.0 <11.0.7` fija `11.0.7` y el lockfile no resuelve `11.0.0`–`11.0.6` |
+| D28-13 | la caché de `dist` se restauraba después de `pnpm build` y la clave no incluía las fuentes | el mismo archivo: `Caché de builds` va antes de `Build`, y la clave incluye el lockfile, `apps/**/*.ts`, `packages/**/*.ts` y Node 26.13.1 |
 
 ## Versiones probadas
 
