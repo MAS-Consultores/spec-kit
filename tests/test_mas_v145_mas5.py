@@ -133,3 +133,13 @@ def test_d28_11_affected_tests_shards_and_caches() -> None:
     assert "CI_AFFECTED" in coverage
     baseline = (REFERENCE / "scripts" / "check-quality-baseline.mjs").read_text(encoding="utf-8")
     assert "no actualiza la baseline" in baseline
+
+
+def test_d28_12_minimatch_11_is_outside_the_vulnerable_range() -> None:
+    workspace = (REFERENCE / "pnpm-workspace.yaml").read_text(encoding="utf-8")
+    assert '"minimatch@>=11.0.0 <11.0.7": "11.0.7"' in workspace
+    lock = (REFERENCE / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    for version in ("11.0.0", "11.0.1", "11.0.2", "11.0.3", "11.0.4", "11.0.5", "11.0.6"):
+        assert f"minimatch@{version}:" not in lock
+        assert f"minimatch: {version}\n" not in lock
+    assert "minimatch: 11.0.7" in lock
