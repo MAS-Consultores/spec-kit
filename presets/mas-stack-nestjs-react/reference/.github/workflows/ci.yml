@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1", "2"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,6 +153,12 @@ jobs:
           corepack prepare pnpm@12.18.0 --activate
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
       - name: Plan de tests
         id: tests
         env:
@@ -167,7 +173,7 @@ jobs:
           key: vitest-${{ hashFiles('pnpm-lock.yaml') }}-5.1.0
 
       - name: Suite completa
-        if: steps.tests.outputs.mode == 'full' && matrix.shard == '1/2'
+        if: steps.tests.outputs.mode == 'full' && matrix.shard == '1'
         run: pnpm verify
 
       - name: Tests afectados
@@ -176,14 +182,14 @@ jobs:
           CI_AFFECTED: "1"
         run: |
           set -euo pipefail
-          pnpm --filter @demo/api exec vitest run --config vitest.config.ts --changed "${{ steps.tests.outputs.changedRef }}" --coverage --shard=${{ matrix.shard }}
-          pnpm --filter @demo/web exec vitest run --changed "${{ steps.tests.outputs.changedRef }}" --shard=${{ matrix.shard }}
+          pnpm --filter @demo/api exec vitest run --config vitest.config.ts --changed "${{ steps.tests.outputs.changedRef }}" --coverage --shard=${{ matrix.shard }}/2
+          pnpm --filter @demo/web exec vitest run --changed "${{ steps.tests.outputs.changedRef }}" --shard=${{ matrix.shard }}/2
 
       - name: Publicar lcov del shard
         if: steps.tests.outputs.mode == 'affected'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: lcov-${{ strategy.job-index }}
+          name: lcov-${{ matrix.shard }}
           path: apps/api/coverage/lcov.info
 
   verify:
@@ -224,14 +230,19 @@ jobs:
         with:
           pattern: lcov-*
           path: lcov-shards
-          merge-multiple: true
 
       - name: Medir la cobertura del diff
         if: steps.tests.outputs.mode == 'affected'
         run: |
           set -euo pipefail
           mkdir -p apps/api/coverage
-          cat lcov-shards/lcov.info > apps/api/coverage/lcov.info
+          : > apps/api/coverage/lcov.info
+          found=0
+          while IFS= read -r file; do
+            cat "$file" >> apps/api/coverage/lcov.info
+            found=$((found + 1))
+          done < <(find lcov-shards -name lcov.info | sort)
+          test "$found" -ge 1
           if [ ! -s apps/api/coverage/lcov.info ]; then
             echo "un archivo cambiado no dejó cobertura; no se acepta cero" >&2
             exit 1
@@ -245,7 +256,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1", "2"]
     services:
       postgres:
         image: postgres:16
@@ -317,15 +328,32 @@ jobs:
           MCP_ENABLED: "true"
         run: |
           set -euo pipefail
-          pnpm --filter @demo/api exec vitest run --config vitest.e2e.ts --shard=${{ matrix.shard }}
+          pnpm --filter @demo/api exec vitest run --config vitest.e2e.ts --shard=${{ matrix.shard }}/2
 
   integration:
-    needs: [integration-shard]
+    needs: [verify, integration-shard]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Juntar shards
-        run: test "${{ needs.integration-shard.result }}" = "success" || test "${{ needs.integration-shard.result }}" = "skipped"
+        env:
+          SHARD_RESULT: ${{ needs.integration-shard.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          VERIFY_MODE: ${{ needs.verify.outputs.mode }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          if [ "${SHARD_RESULT}" = "success" ]; then
+            exit 0
+          fi
+          if [ "${SHARD_RESULT}" = "skipped" ] && [ "${PR_DRAFT}" = "true" ]; then
+            exit 0
+          fi
+          if [ "${SHARD_RESULT}" = "skipped" ] && [ "${VERIFY_RESULT}" = "success" ] && [ "${VERIFY_MODE}" = "docs" ]; then
+            exit 0
+          fi
+          echo "integration no puede quedar verde: verify=${VERIFY_RESULT} mode=${VERIFY_MODE} shards=${SHARD_RESULT}" >&2
+          exit 1
 
   upgrade-datos:
     needs: [verify]

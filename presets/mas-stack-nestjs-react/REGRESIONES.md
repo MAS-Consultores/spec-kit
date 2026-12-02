@@ -393,6 +393,9 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-11 | cada pull request corría la suite entera, sin shards ni caché de Vitest o Playwright | el mismo archivo: `ci-test-plan.mjs` elige `--changed origin/<github.base_ref>` y cae a la suite completa si falta un test, si la base es `main`/`master`, en push o en el cron. `verify`, `integration` y `e2e-critical` agregan los shards. La cobertura del diff reutiliza el lcov afectado y no acepta un archivo vacío |
 | D28-12 | `@nestjs/cli` arrastraba `minimatch` 11.0.5, dentro de GHSA-cf2h-pxjq-68xw | el mismo archivo: el override `minimatch@>=11.0.0 <11.0.7` fija `11.0.7` y el lockfile no resuelve `11.0.0`–`11.0.6` |
 | D28-13 | la caché de `dist` se restauraba después de `pnpm build` y la clave no incluía las fuentes | el mismo archivo: `Caché de builds` va antes de `Build`, y la clave incluye el lockfile, `apps/**/*.ts`, `packages/**/*.ts` y Node 26.13.1 |
+| D28-14 | si `verify` fallaba, `integration` quedaba verde porque los shards estaban skipped | el mismo archivo: el agregador solo acepta shards skipped en un borrador o en un diff de docs con `verify` en verde |
+| D28-15 | `unit` ejecutaba `node_modules` de Node 26.13.1 sin fijar esa versión | el mismo archivo: el job `unit` usa `actions/setup-node` con `.nvmrc` |
+| D28-16 | los shards de cobertura subían el mismo `lcov.info` y uno pisaba al otro | el mismo archivo: cada shard publica `lcov-${{ matrix.shard }}` y el agregador concatena todos los `lcov.info` |
 
 ## Versiones probadas
 
