@@ -55,6 +55,25 @@ Ejemplos:
 El script es `scripts/dev.mjs`.
 `pnpm verify` recorre `pnpm lint:fast` (oxlint sobre el árbol) y después lint, tipos, tests y los gates.
 Verify en verde y el CI en verde son la definición de listo.
+
+## Flujo de agentes
+
+1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, solo cuando la funcionalidad está lista o hay un avance que valga la pena, y nunca lo marcan Ready for review sin el OK del responsable.
+2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
+3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
+4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.
+5. Un PR por funcionalidad, sin juntar features; si crece mucho, proponer dividirlo.
+6. Descripción del PR con Qué cambia, Por qué, Cómo probar y Tests (no basta el resumen de CodeRabbit). Que sea coherente con .github/pull_request_template.md y con la regla de PR existente.
+7. Nada de commits sueltos de "fix CI": si el CI falla, juntar los arreglos y avisar antes de volver a hacer push.
+8. No subir archivos basura (Zone.Identifier, .env, builds). El .gitignore cubre `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.
+Antes de `git push`, corre `pnpm verify` en local y espera a que salga en verde.
+No relances GitHub Actions si el log y el árbol no cambiaron: hace falta un commit nuevo que corrija el fallo.
+En un borrador no corren mutation, diff-quality ni los e2e que no son critical. Arrancan con ready_for_review. verify, lint-gates, security y e2e-critical sí corren en borrador.
+La concurrencia cancela la corrida vieja del mismo pull request.
+No cancela un workflow que publica o escribe (`release`, `publish-metrics`).
+`visual.yml` no corre en el pull request y no toma capturas.
+La mutación mantiene su umbral y solo corre si el diff tiene código mutable.
 La cobertura del diff es `scripts/check-diff-coverage.mjs`.
 Sin lcov ese gate sale distinto de cero.
 

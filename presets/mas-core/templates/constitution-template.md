@@ -490,7 +490,31 @@ MINOR for new principles or materially expanded obligations, and PATCH for
 clarifications that do not alter enforcement. Principles XII and XIII are a
 MINOR bump from the previous template baseline (1.1.0 to 1.2.0). Version 1.2.1
 clarifies that the agent creates the pull request with the project template
-when the developer accepts, and that this step stays non-blocking. Maintainers
-edit this template directly; do not amend it by running `/speckit.constitution`.
+when the developer accepts, and that this step stays non-blocking. Version 1.3.0
+adds the obligation to spend CI minutes only when a local run has not already
+produced the same evidence. Quality gates, thresholds, and blocking rules do
+not change. Maintainers edit this template directly; do not amend it by running
+`/speckit.constitution`.
 
-**Version**: 1.2.1 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
+**Version**: 1.3.0 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
+
+## CI minutes
+
+Agents MUST run the stack verify command locally and see it pass before pushing.
+On the NestJS + React stack that command is `pnpm verify`. Agents MUST NOT
+re-run GitHub Actions when the failed log is unchanged and the tree is unchanged.
+A new push is justified only by a new commit that addresses the failure.
+This obligation does not weaken a gate: a red local verify still blocks the push,
+and CI still runs the same standards.
+
+## Flujo de agentes
+
+1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, solo cuando la funcionalidad está lista o hay un avance que valga la pena, y nunca lo marcan Ready for review sin el OK del responsable.
+2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
+3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
+4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.
+5. Un PR por funcionalidad, sin juntar features; si crece mucho, proponer dividirlo.
+6. Descripción del PR con Qué cambia, Por qué, Cómo probar y Tests (no basta el resumen de CodeRabbit). Que sea coherente con .github/pull_request_template.md y con la regla de PR existente.
+7. Nada de commits sueltos de "fix CI": si el CI falla, juntar los arreglos y avisar antes de volver a hacer push.
+8. No subir archivos basura (Zone.Identifier, .env, builds). El .gitignore cubre `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.

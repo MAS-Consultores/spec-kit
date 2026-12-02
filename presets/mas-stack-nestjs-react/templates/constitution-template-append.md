@@ -435,3 +435,19 @@ Zod schemas in `packages/contracts` are the ONLY validation source:
 - Validate on BOTH frontend and backend
 - Request schemas strict; response schemas strip unknown
 - RFC 9457 Problem Details for errors
+
+### CI minutes
+
+## Flujo de agentes
+
+1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, solo cuando la funcionalidad está lista o hay un avance que valga la pena, y nunca lo marcan Ready for review sin el OK del responsable.
+2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
+3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
+4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.
+5. Un PR por funcionalidad, sin juntar features; si crece mucho, proponer dividirlo.
+6. Descripción del PR con Qué cambia, Por qué, Cómo probar y Tests (no basta el resumen de CodeRabbit). Que sea coherente con .github/pull_request_template.md y con la regla de PR existente.
+7. Nada de commits sueltos de "fix CI": si el CI falla, juntar los arreglos y avisar antes de volver a hacer push.
+8. No subir archivos basura (Zone.Identifier, .env, builds). El .gitignore cubre `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.
+
+Agents MUST run `pnpm verify` locally and see it pass before `git push`. Do not re-run GitHub Actions when the log and the tree are unchanged. Workflow concurrency may cancel a superseded run. It MUST NOT cancel a workflow that publishes or writes (`release`, `publish-metrics`). `visual.yml` is nightly or manual and MUST NOT take screenshots. Mutation, diff-quality, and e2e that are not critical do not run on a draft pull request; they start on `ready_for_review`. verify, lint-gates, security, and e2e-critical still run on a draft. Mutation stays at its configured threshold. None of these timing rules lower a lint rule, a ratchet, a coverage floor, or a security gate.

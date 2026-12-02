@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -133,6 +136,159 @@ def test_d28_11_affected_tests_shards_and_caches() -> None:
     assert "CI_AFFECTED" in coverage
     baseline = (REFERENCE / "scripts" / "check-quality-baseline.mjs").read_text(encoding="utf-8")
     assert "no actualiza la baseline" in baseline
+
+
+def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
+    document, text = _load("diff-quality.yml")
+    job = document["jobs"]["mutation"]
+    assert job.get("if") == "github.event.pull_request.draft == false"
+    assert job["needs"] == ["diff-quality"]
+    assert "check-mutation.mjs --has-mutable" in text
+    assert "steps.mutable.outputs.run == 'true'" in text
+    install = next(step for step in job["steps"] if step.get("name") == "Install")
+    mutation = next(step for step in job["steps"] if step.get("name") == "Mutation")
+    assert install["if"] == "steps.mutable.outputs.run == 'true'"
+    assert "check-mutation.mjs --run" in mutation["run"]
+    assert mutation["if"] == "steps.mutable.outputs.run == 'true'"
+    script = (REFERENCE / "scripts" / "check-mutation.mjs").read_text(encoding="utf-8")
+    assert "break: plan.threshold" in script
+    assert "incremental: true" in script or "incremental," in script
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "mutation@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "mutation"], cwd=repo, check=True)
+    (repo / "quality-gates.json").write_text(
+        json.dumps({"mutation": {"modules": ["auth"], "threshold": 80, "paths": {"auth": "apps/api/src/modules/auth"}}}),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "quality-gates.json"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], cwd=repo, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    subprocess.run(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], cwd=repo, check=True)
+    (repo / "README.md").write_text("docs\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "docs"], cwd=repo, check=True)
+    env = os.environ.copy()
+    env["GITHUB_OUTPUT"] = str(repo / "output.txt")
+    result = subprocess.run(
+        ["node", str(REFERENCE / "scripts" / "check-mutation.mjs"), "--has-mutable"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "mutable=false" in result.stdout
+    assert "threshold 80" in result.stdout
+    assert (repo / "output.txt").read_text(encoding="utf-8").strip() == "run=false"
+
+
+_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
+_DRAFT_IF = "github.event.pull_request.draft == false"
+
+
+def _agent_flow(text: str) -> str:
+    lines = text.splitlines()
+    start = lines.index("## Flujo de agentes")
+    block = [lines[start]]
+    for line in lines[start + 1 :]:
+        if line[:1].isdigit() or line.startswith("Excepción para agentes en la nube:"):
+            block.append(line)
+            continue
+        if line.strip() == "":
+            continue
+        break
+    return "\n".join(block) + "\n"
+
+
+def test_d28_08_heavy_jobs_wait_until_the_pull_request_is_ready() -> None:
+    for name in ("diff-quality.yml", "ci.yml", "e2e-critical.yml", "lint-gates.yml", "security.yml"):
+        trigger = _trigger(_load(name)[0])
+        assert trigger["pull_request"]["types"] == _PR_TYPES
+    quality = _load("diff-quality.yml")[0]
+    assert quality["jobs"]["diff-quality"]["if"] == _DRAFT_IF
+    assert quality["jobs"]["mutation"]["if"] == _DRAFT_IF
+    ci = _load("ci.yml")[0]
+    assert _DRAFT_IF in ci["jobs"]["integration-shard"]["if"]
+    assert _DRAFT_IF in ci["jobs"]["integration"]["if"]
+    assert _DRAFT_IF in ci["jobs"]["upgrade-datos"]["if"]
+    assert "draft" not in ci["jobs"]["verify"]["if"]
+    assert "draft" not in str(_load("e2e-critical.yml")[0]["jobs"]["e2e-critical"].get("if", ""))
+    assert "if" not in _load("lint-gates.yml")[0]["jobs"]["lint-gates"]
+    assert "if" not in _load("security.yml")[0]["jobs"]["audit-and-semgrep"]
+
+
+def test_d28_09_ci_rules_ship_with_the_preset_and_survive_update(tmp_path: Path) -> None:
+    agents = (REFERENCE / "AGENTS.md").read_text(encoding="utf-8")
+    rule = (REPO / "presets/mas-stack-nestjs-react/templates/ci-minutes.mdc").read_text(encoding="utf-8")
+    stack = (REPO / "presets/mas-stack-nestjs-react/templates/constitution-template-append.md").read_text(encoding="utf-8")
+    flow = _agent_flow(agents)
+    assert flow == _agent_flow(rule) == _agent_flow(stack)
+    for number in range(1, 9):
+        assert f"{number}. " in flow
+    assert "NO hacer push hasta que el usuario lo indique" in flow
+    assert (
+        "Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, "
+        "solo cuando la funcionalidad está lista o hay un avance que valga la pena, "
+        "y nunca lo marcan Ready for review sin el OK del responsable."
+    ) in flow
+    assert "pnpm verify" in flow
+    assert "pnpm lint:fast" in flow and "pnpm typecheck" in flow
+    assert "vitest run --changed origin/<rama base>" in flow
+    assert "Ready for review solo cuando el usuario lo indique" in flow
+    assert "proponer dividirlo" in flow
+    assert "pull_request_template.md" in flow
+    assert 'commits sueltos de "fix CI"' in flow
+    assert "*:Zone.Identifier" in flow
+    package = json.loads((REFERENCE / "package.json").read_text(encoding="utf-8"))
+    assert "lint:fast" in package["scripts"]
+    assert "typecheck" in package["scripts"]
+    assert "oxlint" in package["scripts"]["lint:fast"]
+    ignored = (REFERENCE / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "*:Zone.Identifier" in ignored
+    assert ".env*" in ignored
+    assert "!.env.example" in ignored
+    assert "dist" in ignored
+    assert "build" in ignored
+    updater = (REPO / "src/specify_cli/presets/command_update.py").read_text(encoding="utf-8")
+    assert "_install_ci_minutes_rule" in updater
+
+    from typer.testing import CliRunner
+
+    from specify_cli import app
+
+    project = tmp_path / "product"
+    init = CliRunner().invoke(
+        app,
+        [
+            "init",
+            str(project),
+            "--integration",
+            "cursor-agent",
+            "--stack",
+            "nestjs-react",
+            "--ignore-agent-tools",
+            "--script",
+            "sh",
+            "--skip-external-skills",
+            "--non-interactive",
+        ],
+    )
+    assert init.exit_code == 0, init.output
+    installed = project / ".cursor" / "rules" / "ci-minutes.mdc"
+    installed.write_text("regla vieja\n", encoding="utf-8")
+    previous = os.getcwd()
+    os.chdir(project)
+    try:
+        updated = CliRunner().invoke(app, ["preset", "update", "mas-stack-nestjs-react"])
+    finally:
+        os.chdir(previous)
+    assert updated.exit_code == 0, updated.output
+    refreshed = installed.read_text(encoding="utf-8")
+    assert _agent_flow(refreshed) == flow
 
 
 def test_d28_12_minimatch_11_is_outside_the_vulnerable_range() -> None:

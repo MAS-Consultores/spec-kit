@@ -2616,6 +2616,24 @@ def _install_pr_agent_rule(project_path: Path, integration: str, files: object) 
     write_text(dest, updated)
 
 
+def _install_ci_minutes_rule(project_path: Path) -> None:
+    """Install the NestJS CI-minutes rule. The reference gitignores ``.cursor``."""
+    from .file_helper import FileHelper
+    from .integrations._file_changes import make_directories, write_text
+
+    source = (
+        project_path
+        / ".specify"
+        / "presets"
+        / "mas-stack-nestjs-react"
+        / "templates"
+        / "ci-minutes.mdc"
+    )
+    dest = project_path / ".cursor" / "rules" / "ci-minutes.mdc"
+    make_directories(dest.parent)
+    write_text(dest, FileHelper(project_path).read_text(source))
+
+
 def install_hygiene_assets(
     project_path: Path,
     stack: MasStack,
@@ -2703,6 +2721,8 @@ def install_hygiene_assets(
         ),
     )
     _install_pr_agent_rule(project_path, integration, files)
+    if stack.id == "nestjs-react" and integration == "cursor-agent":
+        _install_ci_minutes_rule(project_path)
     gitignore = project_path / ".gitignore"
     marker = "# mas-hygiene-denylist"
     block = files.read_text(core / "templates" / "gitignore-base")
