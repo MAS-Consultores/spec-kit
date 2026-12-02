@@ -389,7 +389,8 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-03 | cuatro jobs de lint y los gates baratos pedían cada uno su install | el mismo archivo: `lint-gates.yml` tiene un solo job y, en ese orden, gitleaks, commits, pr-hygiene, oxlint y madge. `gitleaks.yml` y `commits.yml` no se disparan en `pull_request` |
 | D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corre solo `post-merge` |
 | D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
-| D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `verify` publica `ci-workspace` y `integration` y `upgrade-datos` lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
+| D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `prepare` publica `ci-workspace` y los jobs que lo necesitan lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
+| D28-11 | cada pull request corría la suite entera, sin shards ni caché de Vitest o Playwright | el mismo archivo: `ci-test-plan.mjs` elige `--changed origin/<github.base_ref>` y cae a la suite completa si falta un test, si la base es `main`/`master`, en push o en el cron. `verify`, `integration` y `e2e-critical` agregan los shards. La cobertura del diff reutiliza el lcov afectado y no acepta un archivo vacío |
 
 ## Versiones probadas
 

@@ -2,6 +2,10 @@
 
 <!-- insert new changelog below this comment -->
 
+## Unreleased — CI minutos (2/3)
+
+En un pull request que no apunta a `main` ni a `master`, Vitest corre con `--changed origin/<base>`. La base es `github.base_ref`. Si un archivo de producto cambiado no tiene test hermano, corre la suite completa: el gate no pasa con cobertura cero. La cobertura del diff (≥ 80 %) usa el lcov de esos tests. El ratchet global y `quality-baseline` solo corren con la suite completa (push, cron `30 6 * * *` o PR a `main`/`master`) y un PR no ejecuta `--update`. Los jobs `verify`, `integration` y `e2e-critical` agregan shards `--shard` y fallan si falla alguno. Hay caché de Vitest 5.1.0 y de los navegadores de Playwright, clavadas al lockfile.
+
 ## Unreleased — CI minutos (1/3)
 
 El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`.

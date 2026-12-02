@@ -42,7 +42,8 @@ def test_d28_01_concurrency_cancels_except_publish() -> None:
 
 def test_d28_02_verify_gates_the_expensive_jobs_and_audit_is_not_duplicated() -> None:
     document, text = _load("ci.yml")
-    assert document["jobs"]["integration"]["needs"] == ["verify"]
+    assert document["jobs"]["integration-shard"]["needs"] == ["verify"]
+    assert document["jobs"]["integration"]["needs"] == ["integration-shard"]
     assert document["jobs"]["upgrade-datos"]["needs"] == ["verify"]
     assert "pnpm audit" not in text
     security, security_text = _load("security.yml")
@@ -74,12 +75,13 @@ def test_d28_03_cheap_gates_share_one_job_and_one_install() -> None:
 def test_d28_05_docs_skip_and_push_is_light_and_pnpm_is_cached() -> None:
     document, text = _load("ci.yml")
     assert "specs/" in text and "docs/" in text and r"\.md$" in text and r"\.mdx$" in text
-    verify = document["jobs"]["verify"]
-    setup = next(step for step in verify["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
+    prepare = document["jobs"]["prepare"]
+    setup = next(step for step in prepare["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
     assert setup["with"]["cache"] == "pnpm"
     assert setup["with"]["node-version-file"] == ".nvmrc"
-    assert document["jobs"]["post-merge"]["if"] == "github.event_name == 'push'"
-    assert verify["if"] == "github.event_name == 'pull_request'"
+    assert "github.event_name == 'push'" in document["jobs"]["post-merge"]["if"]
+    assert "github.event_name == 'schedule'" in document["jobs"]["post-merge"]["if"]
+    assert "github.event_name == 'pull_request'" in document["jobs"]["verify"]["if"]
     trigger = _trigger(document)
     assert trigger["push"]["branches"] == ["testing", "main"]
     assert "pull_request" in trigger
@@ -101,10 +103,33 @@ def test_d28_10_install_and_build_are_shared() -> None:
     document, text = _load("ci.yml")
     assert text.count("pnpm install --frozen-lockfile") == 1
     assert "upload-artifact@" in text
-    assert text.count("download-artifact@") == 2
+    assert text.count("download-artifact@") >= 2
     assert "name: ci-workspace" in text
     assert "hashFiles('pnpm-lock.yaml')" in text
     assert "node-26.13.1" in text
-    verify = document["jobs"]["verify"]
-    assert any(step.get("name") == "Build" for step in verify["steps"])
-    assert any(step.get("name") == "Publicar install y build" for step in verify["steps"])
+    prepare = document["jobs"]["prepare"]
+    assert any(step.get("name") == "Build" for step in prepare["steps"])
+    assert any(step.get("name") == "Publicar install y build" for step in prepare["steps"])
+
+
+def test_d28_11_affected_tests_shards_and_caches() -> None:
+    document, text = _load("ci.yml")
+    assert "vitest run" in text and "--changed" in text and "--shard=" in text
+    assert "github.base_ref" in text
+    assert "origin/main" not in text.split("ci-test-plan")[0]
+    assert _trigger(document)["schedule"][0]["cron"] == "30 6 * * *"
+    assert document["jobs"]["unit"]["strategy"]["matrix"]["shard"] == ["1/2", "2/2"]
+    assert document["jobs"]["verify"]["needs"] == ["prepare", "unit"]
+    assert "CI_AFFECTED" in text
+    assert "vitest-${{ hashFiles('pnpm-lock.yaml') }}-5.1.0" in text
+    e2e, e2e_text = _load("e2e-critical.yml")
+    assert e2e["jobs"]["e2e-critical"]["needs"] == ["e2e-shard"]
+    assert "--shard=" in e2e_text
+    assert "playwright-${{ hashFiles('pnpm-lock.yaml') }}-chromium" in e2e_text
+    script = REFERENCE / "scripts" / "ci-test-plan.mjs"
+    result = __import__("subprocess").run(["node", str(script), "--self-test"], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    coverage = (REFERENCE / "scripts" / "check-diff-coverage.mjs").read_text(encoding="utf-8")
+    assert "CI_AFFECTED" in coverage
+    baseline = (REFERENCE / "scripts" / "check-quality-baseline.mjs").read_text(encoding="utf-8")
+    assert "no actualiza la baseline" in baseline
