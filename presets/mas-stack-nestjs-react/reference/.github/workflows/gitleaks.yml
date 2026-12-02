@@ -3,8 +3,13 @@ name: gitleaks
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# The pull request gate runs inside lint-gates.yml so gitleaks shares one install.
 on:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   gitleaks:

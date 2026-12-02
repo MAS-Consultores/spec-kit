@@ -2,6 +2,10 @@
 
 <!-- insert new changelog below this comment -->
 
+## [1.4.5+mas.5] - 2026-12-02
+
+El preset `nestjs-react` gasta menos minutos de GitHub Actions. Los workflows del esqueleto cancelan corridas obsoletas, salvo los que publican. `integration` y `upgrade-datos` esperan a `verify`. Los gates baratos comparten un install. La mutación corre solo si el diff tiene código mutable y mantiene el umbral. `visual.yml` sale del pull request. La constitución pasa a 1.3.0: el agente corre `pnpm verify` antes de pushear y no relanza CI sin un cambio.
+
 ## [1.4.5+mas.3] - 2026-11-27
 
 Parche del preset `nestjs-react` y del desempate de `specify preset list`. Oxlint corre `no-magic-numbers` en error, `max-lines`, `max-params` y `complexity`. El historial de harness vive en la rama `metrics`. Los logs de la API son JSON con pino y, si `LOG_FILE` tiene ruta, archivo rotado. Cada criterio de aceptación lleva un id que los tests citan. Una dependencia nueva se comprueba contra npm, 30 días y la allowlist de licencias.

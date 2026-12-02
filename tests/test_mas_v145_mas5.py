@@ -1,0 +1,165 @@
+"""Regresiones de v1.4.5-mas.5 (minutos de CI). Fallan en main antes de este cambio."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+REFERENCE = REPO / "presets" / "mas-stack-nestjs-react" / "reference"
+WORKFLOWS = REFERENCE / ".github" / "workflows"
+PUBLISH = {"harness-weekly.yml"}
+
+
+def _load(name: str) -> tuple[dict, str]:
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    return yaml.safe_load(text), text
+
+
+def _trigger(document: dict) -> dict:
+    trigger = document.get("on", document.get(True))
+    assert isinstance(trigger, dict)
+    return trigger
+
+
+def test_d28_01_concurrency_cancels_except_publish() -> None:
+    names = sorted(path.name for path in WORKFLOWS.glob("*.yml"))
+    assert "harness-weekly.yml" in names
+    assert "ci.yml" in names
+    for name in names:
+        document, text = _load(name)
+        if name in PUBLISH:
+            assert "publish-metrics:" in text
+            assert "cancel-in-progress" not in text
+            continue
+        concurrency = document["concurrency"]
+        assert concurrency["cancel-in-progress"] is True
+        assert "github.workflow" in concurrency["group"]
+        assert "github.event.pull_request.number" in concurrency["group"]
+        assert document["permissions"]["contents"] == "read"
+
+
+def test_d28_02_verify_gates_the_expensive_jobs_and_audit_is_not_duplicated() -> None:
+    document, text = _load("ci.yml")
+    assert document["jobs"]["integration"]["needs"] == ["verify"]
+    assert document["jobs"]["upgrade-datos"]["needs"] == ["verify"]
+    assert "pnpm audit" not in text
+    security, security_text = _load("security.yml")
+    assert "pnpm audit" in security_text
+    assert "semgrep" in security_text
+    assert security["permissions"]["contents"] == "read"
+    mutation = _load("diff-quality.yml")[0]["jobs"]["mutation"]
+    assert mutation["needs"] == ["diff-quality"]
+
+
+def test_d28_03_cheap_gates_share_one_job_and_one_install() -> None:
+    document, text = _load("lint-gates.yml")
+    assert list(document["jobs"]) == ["lint-gates"]
+    assert text.count("pnpm install --frozen-lockfile") == 1
+    assert text.index("id: gitleaks") < text.index("id: commits")
+    assert text.index("id: commits") < text.index("id: pr-hygiene")
+    assert text.index("id: pr-hygiene") < text.index("id: oxlint")
+    assert text.index("id: oxlint") < text.index("id: madge")
+    assert "check-pr-body.sh" in text
+    assert "check-commits.mjs" in text
+    assert "gitleaks detect" in text
+    assert "check-gate-gaming.mjs" in text
+    assert "check-spec-traceability.mjs" in text
+    assert "check-new-deps.mjs" in text
+    for name in ("gitleaks.yml", "commits.yml"):
+        trigger = _trigger(_load(name)[0])
+        assert "pull_request" not in trigger
+        assert "workflow_dispatch" in trigger
+
+
+def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
+    document, text = _load("diff-quality.yml")
+    job = document["jobs"]["mutation"]
+    assert "if" not in job
+    assert "check-mutation.mjs --has-mutable" in text
+    assert "steps.mutable.outputs.run == 'true'" in text
+    install = next(step for step in job["steps"] if step.get("name") == "Install")
+    mutation = next(step for step in job["steps"] if step.get("name") == "Mutation")
+    assert install["if"] == "steps.mutable.outputs.run == 'true'"
+    assert "check-mutation.mjs --run" in mutation["run"]
+    assert mutation["if"] == "steps.mutable.outputs.run == 'true'"
+    script = (REFERENCE / "scripts" / "check-mutation.mjs").read_text(encoding="utf-8")
+    assert "break: plan.threshold" in script
+    assert "thresholds" in script
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "mutation@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "mutation"], cwd=repo, check=True)
+    (repo / "quality-gates.json").write_text(
+        json.dumps({"mutation": {"modules": ["auth"], "threshold": 80, "paths": {"auth": "apps/api/src/modules/auth"}}}),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "quality-gates.json"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], cwd=repo, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    subprocess.run(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], cwd=repo, check=True)
+    (repo / "README.md").write_text("docs\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "docs"], cwd=repo, check=True)
+    env = os.environ.copy()
+    env["GITHUB_OUTPUT"] = str(repo / "output.txt")
+    result = subprocess.run(
+        ["node", str(REFERENCE / "scripts" / "check-mutation.mjs"), "--has-mutable"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "mutable=false" in result.stdout
+    assert "threshold 80" in result.stdout
+    assert (repo / "output.txt").read_text(encoding="utf-8").strip() == "run=false"
+
+
+def test_d28_05_docs_skip_and_push_is_light_and_pnpm_is_cached() -> None:
+    document, text = _load("ci.yml")
+    assert "specs/" in text and "docs/" in text and r"\.md$" in text and r"\.mdx$" in text
+    verify = document["jobs"]["verify"]
+    setup = next(step for step in verify["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
+    assert setup["with"]["cache"] == "pnpm"
+    assert setup["with"]["node-version-file"] == ".nvmrc"
+    assert document["jobs"]["post-merge"]["if"] == "github.event_name == 'push'"
+    assert verify["if"] == "github.event_name == 'pull_request'"
+    trigger = _trigger(document)
+    assert trigger["push"]["branches"] == ["testing", "main"]
+    assert "pull_request" in trigger
+
+
+def test_d28_06_visual_is_not_a_pull_request_check() -> None:
+    document, text = _load("visual.yml")
+    trigger = _trigger(document)
+    assert "pull_request" not in trigger
+    assert "workflow_dispatch" in trigger
+    assert "schedule" in trigger
+    assert "screenshot" not in text
+    assert "toHaveScreenshot" not in text
+    assert "page.screenshot" not in text
+    assert "check-visual-policy.mjs" in text
+
+
+def test_d28_07_agents_are_told_to_spend_fewer_minutes() -> None:
+    agents = (REFERENCE / "AGENTS.md").read_text(encoding="utf-8")
+    rule = (REPO / "presets" / "mas-stack-nestjs-react" / "templates" / "ci-minutes.mdc").read_text(encoding="utf-8")
+    installer = (REPO / "src" / "specify_cli" / "mas.py").read_text(encoding="utf-8")
+    assert "_install_ci_minutes_rule" in installer
+    assert '".cursor" / "rules" / "ci-minutes.mdc"' in installer
+    constitution = (REPO / "presets" / "mas-core" / "templates" / "constitution-template.md").read_text(encoding="utf-8")
+    stack = (REPO / "presets" / "mas-stack-nestjs-react" / "templates" / "constitution-template-append.md").read_text(encoding="utf-8")
+    for text in (agents, rule, constitution, stack):
+        assert "pnpm verify" in text
+        assert "relan" in text or "re-run" in text or "re-run" in text.lower() or "No relances" in text or "MUST NOT re-run" in text
+    assert "**Version**: 1.3.0" in constitution
+    assert "Agrupa" in agents or "agrupa" in agents.lower() or "Group" in stack
+    assert "no-magic-numbers" in rule or "80" in rule

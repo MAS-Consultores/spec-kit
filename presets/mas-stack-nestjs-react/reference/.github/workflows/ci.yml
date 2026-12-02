@@ -1,0 +1,217 @@
+name: CI
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  push:
+    branches: [testing, main]
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the PR base
+        run: git fetch origin "${GITHUB_BASE_REF}"
+
+      - name: Classify the diff
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
+          if [ -z "${base}" ]; then
+            echo "mode=code" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code="$(git diff --name-only "${base}" HEAD | grep -Ev '(^|/)specs/|(^|/)docs/|\.md$|\.mdx$' || true)"
+          if [ -n "${code}" ]; then
+            echo "mode=code" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=docs" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Activate pnpm
+        if: steps.scope.outputs.mode == 'code'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          corepack prepare pnpm@12.18.0 --activate
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Node
+        if: steps.scope.outputs.mode == 'code'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        if: steps.scope.outputs.mode == 'code'
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify
+        if: steps.scope.outputs.mode == 'code'
+        run: pnpm verify
+
+      - name: Docs-only pull request
+        if: steps.scope.outputs.mode == 'docs'
+        run: echo "solo specs, docs o markdown; verify no aplica y el check queda en verde"
+
+  integration:
+    needs: [verify]
+    if: github.event_name == 'pull_request' && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Activate pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          corepack prepare pnpm@12.18.0 --activate
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE app'
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE e2e'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrate and seed
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+          SEED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e
+        run: |
+          set -euo pipefail
+          pnpm db:generate
+          pnpm --filter @demo/api exec prisma migrate deploy
+          DATABASE_URL="$SEED_DATABASE_URL" pnpm --filter @demo/api exec prisma migrate deploy
+          pnpm db:seed
+
+      - name: API and MCP integration
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+          SEED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e
+          JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
+          JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+          LOGIN_THROTTLE_LIMIT: "1000"
+          MCP_ENABLED: "true"
+        run: |
+          set -euo pipefail
+          pnpm test:e2e:api
+          pnpm test:e2e:mcp
+
+  upgrade-datos:
+    needs: [verify]
+    if: github.event_name == 'pull_request' && needs.verify.result == 'success' && needs.verify.outputs.mode == 'code'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Activate pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          corepack prepare pnpm@12.18.0 --activate
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create the upgrade database
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE upgrade'
+
+      - name: Migrate base, seed, deploy new migrations
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/upgrade
+        run: |
+          set -euo pipefail
+          git fetch origin "${GITHUB_BASE_REF}"
+          pnpm install --frozen-lockfile
+          pnpm db:generate
+          node scripts/upgrade-on-data.mjs
+
+  post-merge:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Already validated on the pull request
+        run: echo "push a la rama de integración después del squash; el pull request ya corrió verify, integration y upgrade-datos"

@@ -55,6 +55,14 @@ Ejemplos:
 El script es `scripts/dev.mjs`.
 `pnpm verify` recorre `pnpm lint:fast` (oxlint sobre el árbol) y después lint, tipos, tests y los gates.
 Verify en verde y el CI en verde son la definición de listo.
+
+Antes de `git push`, corre `pnpm verify` en local y espera a que salga en verde.
+Agrupa el trabajo en pocos commits. No pushees en cada paso.
+No relances GitHub Actions si el log y el árbol no cambiaron: hace falta un commit nuevo que corrija el fallo.
+La concurrencia cancela la corrida vieja del mismo pull request.
+No cancela un workflow que publica o escribe (`release`, `publish-metrics`).
+`visual.yml` no corre en el pull request y no toma capturas.
+La mutación mantiene su umbral y solo corre si el diff tiene código mutable.
 La cobertura del diff es `scripts/check-diff-coverage.mjs`.
 Sin lcov ese gate sale distinto de cero.
 

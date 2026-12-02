@@ -445,7 +445,7 @@ def test_d25_04_init_installs_pr_rule(tmp_path: Path) -> None:
 
 def test_d25_04_constitution_patch_mentions_agent_pr() -> None:
     text = (REPO / "presets/mas-core/templates/constitution-template.md").read_text(encoding="utf-8")
-    assert "**Version**: 1.2.1" in text
+    assert "**Version**: 1.3.0" in text
     assert "recomendado; aplica criterio" in text
     lowered = text.lower()
     assert "does not merge" in lowered or "does not merge it" in lowered

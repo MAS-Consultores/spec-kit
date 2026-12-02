@@ -1,0 +1,13 @@
+---
+description: Gastar menos minutos de GitHub Actions sin bajar un gate
+alwaysApply: true
+---
+
+Antes de `git push`, corre `pnpm verify` y espera verde.
+Agrupa los commits. No pushees en cada paso.
+No relances CI si el log y el árbol no cambiaron. Empuja un commit que corrija el fallo.
+La concurrencia cancela la corrida anterior del mismo pull request.
+No canceles un workflow que publica o escribe (`release`, `publish-metrics`).
+`visual.yml` queda fuera del pull request y no toma capturas.
+La mutación no baja el umbral. Corre solo cuando el diff tiene código mutable.
+`no-magic-numbers` sigue en error. La cobertura del diff sigue en 80 %.

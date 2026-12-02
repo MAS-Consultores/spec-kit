@@ -435,3 +435,7 @@ Zod schemas in `packages/contracts` are the ONLY validation source:
 - Validate on BOTH frontend and backend
 - Request schemas strict; response schemas strip unknown
 - RFC 9457 Problem Details for errors
+
+### CI minutes
+
+Agents MUST run `pnpm verify` locally and see it pass before `git push`. Group the work into as few commits and pushes as the change allows. Do not push after every step. Do not re-run GitHub Actions when the log and the tree are unchanged; push a new commit that fixes the failure instead. Workflow concurrency may cancel a superseded run. It MUST NOT cancel a workflow that publishes or writes (`release`, `publish-metrics`). `visual.yml` is nightly or manual and MUST NOT take screenshots. Mutation stays at its configured threshold and runs only when the diff has mutable source. None of these timing rules lower a lint rule, a ratchet, a coverage floor, or a security gate.

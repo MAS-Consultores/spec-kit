@@ -361,6 +361,18 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D26-16 | un criterio de aceptación podía quedar sin test, o un test citar un id inexistente | el mismo archivo: `check-spec-traceability.mjs --self-test` falla los fixtures `missing` y `unknown` y pasa `ok`. La plantilla de spec numera `AC-01`. `lint-gates.yml` corre el check con `if: always()` |
 | D26-17 | una dependencia nueva podía no existir, tener menos de 30 días o traer otra licencia | el mismo archivo: `check-new-deps.mjs --self-test` falla joven, ausente, registro caído y licencia fuera de `deps.allowedLicenses`, y pasa con MIT viejo o con `## Excepciones de gates`. Sin red |
 
+## Minutos de CI (v1.4.5-mas.5)
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D28-01 | ningún workflow cancelaba la corrida anterior, o un workflow que publica también cancelaba | `tests/test_mas_v145_mas5.py`: cada YAML del esqueleto trae `cancel-in-progress: true`, salvo `harness-weekly.yml` (`publish-metrics`), que no trae esa clave |
+| D28-02 | `integration` y `upgrade-datos` corrían aunque `verify` fallara, y `ci.yml` repetía `pnpm audit` | el mismo archivo: `ci.yml` declara `needs: [verify]` en esos dos jobs y no contiene `pnpm audit`. `security.yml` sí lo contiene |
+| D28-03 | cuatro jobs de lint y los gates baratos pedían cada uno su install | el mismo archivo: `lint-gates.yml` tiene un solo job y, en ese orden, gitleaks, commits, pr-hygiene, oxlint y madge. `gitleaks.yml` y `commits.yml` no se disparan en `pull_request` |
+| D28-04 | Stryker corría e instalaba aunque el diff no tuviera código mutable, o el umbral bajaba | el mismo archivo: el job `mutation` tiene `needs: [diff-quality]`, no tiene `if` de job, el install y `--run` dependen de `--has-mutable`, y `thresholds.break` sigue en `plan.threshold` |
+| D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corre solo `post-merge` |
+| D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
+| D28-07 | el agente no tenía instrucción de ahorrar CI | el mismo archivo: `AGENTS.md`, `.cursor/rules/ci-minutes.mdc` y la constitución 1.3.0 dicen `pnpm verify` antes de pushear, agrupar commits y no relanzar CI sin un cambio |
+
 ## Versiones probadas
 
 `specify init --stack nestjs-react` copia `pnpm-lock.yaml` y los `package.json` del esqueleto a `.specify/reference/`. Lo comprueba `test_reference_lockfile_is_what_init_installs`. El job `reference` hace `pnpm install --frozen-lockfile` sobre esa copia. Renovate solo actualiza el esqueleto (`renovate.json`); ese PR tiene que pasar este workflow. Así se cumple «última estable» sin resolver versiones en cada proyecto.
