@@ -394,6 +394,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-04 | Stryker corría e instalaba aunque el diff no tuviera código mutable, o el umbral bajaba | `tests/test_mas_v145_mas5.py`: el job `mutation` tiene `needs: [diff-quality]`, el install y `--run` dependen de `--has-mutable`, y `thresholds.break` sigue en `plan.threshold` con `--incremental` |
 | D28-08 | mutation, diff-quality y los e2e que no son critical corrían también en un pull request borrador | el mismo archivo: esos jobs tienen `github.event.pull_request.draft == false`. El trigger incluye `ready_for_review`. verify, lint-gates, security y e2e-critical no usan ese `if` |
 | D28-09 | el flujo de agentes no era el mismo en la constitución, `AGENTS.md` y `ci-minutes.mdc`, o faltaban `lint:fast`, `typecheck` o el ignore de basura | el mismo archivo: la sección `## Flujo de agentes` tiene los ocho puntos, la excepción de agentes en la nube y es idéntica en los tres archivos. `package.json` define `lint:fast` y `typecheck`. `.gitignore` trae `*:Zone.Identifier`, `.env*` con `!.env.example`, `dist` y `build`. `preset update` repone la regla |
+| D28-12 | `@nestjs/cli` arrastraba `minimatch` 11.0.5, dentro de GHSA-cf2h-pxjq-68xw | el mismo archivo: el override `minimatch@>=11.0.0 <11.0.7` fija `11.0.7` y el lockfile no resuelve `11.0.0`–`11.0.6` |
 
 ## Versiones probadas
 

@@ -12,7 +12,7 @@ En un pull request que no apunta a `main` ni a `master`, Vitest corre con `--cha
 
 ## Unreleased — CI minutos (1/3)
 
-El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`.
+El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`. `minimatch` 11.0.0–11.0.6 (GHSA-cf2h-pxjq-68xw, vía `@nestjs/cli`) queda fijado en `11.0.7`.
 
 ## [1.4.5+mas.4] - 2026-12-01
 
