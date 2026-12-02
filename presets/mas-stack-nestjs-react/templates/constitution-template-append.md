@@ -441,6 +441,7 @@ Zod schemas in `packages/contracts` are the ONLY validation source:
 ## Flujo de agentes
 
 1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, solo cuando la funcionalidad está lista o hay un avance que valga la pena, y nunca lo marcan Ready for review sin el OK del responsable.
 2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
 3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
 4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.

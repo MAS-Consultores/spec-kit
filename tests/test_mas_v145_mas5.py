@@ -195,7 +195,7 @@ def _agent_flow(text: str) -> str:
     start = lines.index("## Flujo de agentes")
     block = [lines[start]]
     for line in lines[start + 1 :]:
-        if line[:1].isdigit():
+        if line[:1].isdigit() or line.startswith("Excepción para agentes en la nube:"):
             block.append(line)
             continue
         if line.strip() == "":
@@ -230,6 +230,11 @@ def test_d28_09_ci_rules_ship_with_the_preset_and_survive_update(tmp_path: Path)
     for number in range(1, 9):
         assert f"{number}. " in flow
     assert "NO hacer push hasta que el usuario lo indique" in flow
+    assert (
+        "Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, "
+        "solo cuando la funcionalidad está lista o hay un avance que valga la pena, "
+        "y nunca lo marcan Ready for review sin el OK del responsable."
+    ) in flow
     assert "pnpm verify" in flow
     assert "pnpm lint:fast" in flow and "pnpm typecheck" in flow
     assert "vitest run --changed origin/<rama base>" in flow
