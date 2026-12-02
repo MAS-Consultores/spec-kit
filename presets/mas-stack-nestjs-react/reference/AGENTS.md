@@ -56,9 +56,13 @@ El script es `scripts/dev.mjs`.
 `pnpm verify` recorre `pnpm lint:fast` (oxlint sobre el árbol) y después lint, tipos, tests y los gates.
 Verify en verde y el CI en verde son la definición de listo.
 
+Corre `pnpm lint` y los tests en local antes de cada push.
+Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.
+Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.
+Un pull request por funcionalidad, sin juntar features.
 Antes de `git push`, corre `pnpm verify` en local y espera a que salga en verde.
-Agrupa el trabajo en pocos commits. No pushees en cada paso.
 No relances GitHub Actions si el log y el árbol no cambiaron: hace falta un commit nuevo que corrija el fallo.
+En un borrador no corren mutation, diff-quality ni los e2e que no son critical. Arrancan con ready_for_review. verify, lint-gates, security y e2e-critical sí corren en borrador.
 La concurrencia cancela la corrida vieja del mismo pull request.
 No cancela un workflow que publica o escribe (`release`, `publish-metrics`).
 `visual.yml` no corre en el pull request y no toma capturas.

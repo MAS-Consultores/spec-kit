@@ -391,6 +391,8 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corre solo `post-merge` |
 | D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
 | D28-07 | el agente no tenía instrucción de ahorrar CI | el mismo archivo: `AGENTS.md`, `.cursor/rules/ci-minutes.mdc` y la constitución 1.3.0 dicen `pnpm verify` antes de pushear, agrupar commits y no relanzar CI sin un cambio |
+| D28-08 | mutation, diff-quality y los e2e que no son critical corrían también en un pull request borrador | el mismo archivo: esos jobs tienen `github.event.pull_request.draft == false`. El trigger incluye `ready_for_review`. verify, lint-gates, security y e2e-critical no tienen ese `if` |
+| D28-09 | el preset no decía lint local, push con avance, borrador ni un PR por funcionalidad, y `preset update` no reponía la regla | el mismo archivo: las cuatro frases están en `AGENTS.md`, `ci-minutes.mdc` y la constitución del stack. Tras `preset update` de un repo ya inicializado, `.cursor/rules/ci-minutes.mdc` vuelve a traerlas |
 
 ## Versiones probadas
 

@@ -9,6 +9,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Generated projects copy this file from `.specify/reference/.github/workflows/diff-quality.yml`.
 # fetch-depth 0 is required: a shallow checkout has no merge-base with the PR base,
@@ -16,6 +17,7 @@ on:
 
 jobs:
   diff-quality:
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -84,6 +86,7 @@ jobs:
 
   mutation:
     needs: [diff-quality]
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -79,7 +79,7 @@ def test_d28_03_cheap_gates_share_one_job_and_one_install() -> None:
 def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
     document, text = _load("diff-quality.yml")
     job = document["jobs"]["mutation"]
-    assert "if" not in job
+    assert job.get("if") == "github.event.pull_request.draft == false"
     assert "check-mutation.mjs --has-mutable" in text
     assert "steps.mutable.outputs.run == 'true'" in text
     install = next(step for step in job["steps"] if step.get("name") == "Install")
@@ -163,3 +163,75 @@ def test_d28_07_agents_are_told_to_spend_fewer_minutes() -> None:
     assert "**Version**: 1.3.0" in constitution
     assert "Agrupa" in agents or "agrupa" in agents.lower() or "Group" in stack
     assert "no-magic-numbers" in rule or "80" in rule
+
+
+_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
+_DRAFT_IF = "github.event.pull_request.draft == false"
+_CI_POINTS = (
+    "Corre `pnpm lint` y los tests en local antes de cada push.",
+    "Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.",
+    "Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.",
+    "Un pull request por funcionalidad, sin juntar features.",
+)
+
+
+def test_d28_08_heavy_jobs_wait_until_the_pull_request_is_ready() -> None:
+    for name in ("diff-quality.yml", "ci.yml", "e2e-critical.yml", "lint-gates.yml", "security.yml"):
+        trigger = _trigger(_load(name)[0])
+        assert trigger["pull_request"]["types"] == _PR_TYPES
+    quality = _load("diff-quality.yml")[0]
+    assert quality["jobs"]["diff-quality"]["if"] == _DRAFT_IF
+    assert quality["jobs"]["mutation"]["if"] == _DRAFT_IF
+    ci = _load("ci.yml")[0]
+    assert _DRAFT_IF in ci["jobs"]["integration"]["if"]
+    assert _DRAFT_IF in ci["jobs"]["upgrade-datos"]["if"]
+    assert "draft" not in ci["jobs"]["verify"]["if"]
+    assert "if" not in _load("e2e-critical.yml")[0]["jobs"]["e2e-critical"]
+    assert "if" not in _load("lint-gates.yml")[0]["jobs"]["lint-gates"]
+    assert "if" not in _load("security.yml")[0]["jobs"]["audit-and-semgrep"]
+
+
+def test_d28_09_ci_rules_ship_with_the_preset_and_survive_update(tmp_path: Path) -> None:
+    agents = (REFERENCE / "AGENTS.md").read_text(encoding="utf-8")
+    rule = (REPO / "presets/mas-stack-nestjs-react/templates/ci-minutes.mdc").read_text(encoding="utf-8")
+    stack = (REPO / "presets/mas-stack-nestjs-react/templates/constitution-template-append.md").read_text(encoding="utf-8")
+    for text in (agents, rule, stack):
+        for point in _CI_POINTS:
+            assert point in text
+    updater = (REPO / "src/specify_cli/presets/command_update.py").read_text(encoding="utf-8")
+    assert "_install_ci_minutes_rule" in updater
+
+    from typer.testing import CliRunner
+
+    from specify_cli import app
+
+    project = tmp_path / "product"
+    init = CliRunner().invoke(
+        app,
+        [
+            "init",
+            str(project),
+            "--integration",
+            "cursor-agent",
+            "--stack",
+            "nestjs-react",
+            "--ignore-agent-tools",
+            "--script",
+            "sh",
+            "--skip-external-skills",
+            "--non-interactive",
+        ],
+    )
+    assert init.exit_code == 0, init.output
+    installed = project / ".cursor" / "rules" / "ci-minutes.mdc"
+    installed.write_text("regla vieja\n", encoding="utf-8")
+    previous = os.getcwd()
+    os.chdir(project)
+    try:
+        updated = CliRunner().invoke(app, ["preset", "update", "mas-stack-nestjs-react"])
+    finally:
+        os.chdir(previous)
+    assert updated.exit_code == 0, updated.output
+    refreshed = installed.read_text(encoding="utf-8")
+    for point in _CI_POINTS:
+        assert point in refreshed

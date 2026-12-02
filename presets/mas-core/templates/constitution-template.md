@@ -501,9 +501,13 @@ not change. Maintainers edit this template directly; do not amend it by running
 ## CI minutes
 
 Agents MUST run the stack verify command locally and see it pass before pushing.
-On the NestJS + React stack that command is `pnpm verify`. Agents MUST group
-related work into one commit and one push. Agents MUST NOT push after every
-step. Agents MUST NOT re-run GitHub Actions when the failed log is unchanged
-and the tree is unchanged. A new push is justified only by a new commit that
-addresses the failure. This obligation does not weaken a gate: a red local
-verify still blocks the push, and CI still runs the same standards.
+On the NestJS + React stack that command is `pnpm verify`. Agents MUST NOT
+re-run GitHub Actions when the failed log is unchanged and the tree is unchanged.
+A new push is justified only by a new commit that addresses the failure.
+This obligation does not weaken a gate: a red local verify still blocks the push,
+and CI still runs the same standards.
+
+Corre `pnpm lint` y los tests en local antes de cada push.
+Agrupa los commits y haz push solo cuando la funcionalidad esté lista o cuando el avance valga la pena respaldarlo.
+Abre el pull request como borrador mientras iteras y márcalo Ready for review solo al final.
+Un pull request por funcionalidad, sin juntar features.
