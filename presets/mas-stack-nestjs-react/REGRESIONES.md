@@ -274,7 +274,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
 | D22-01 | ningún stack exigía Conventional Commits 1.0.0 en la constitución | `tests/test_mas_conventional_commits.py`: tras `specify init --stack` de los seis stacks, `constitution.md` tiene el principio XI y la URL `https://www.conventionalcommits.org/en/v1.0.0/`. Falla en `fd079188`; pasa en esta rama |
-| D22-02 | specify, clarify, plan y tasks commiteaban `speckit.<fase>` | el mismo archivo: el `git commit -m` de cada skill cumple el formato y no queda `-m "speckit.` |
+| D22-02 | specify, clarify, plan y tasks commiteaban `speckit.<fase>` | el mismo archivo: el asunto Conventional Commits de cada skill se commitea con `git commit -F` y no queda `-m "speckit.` |
 | D22-03 | no había validador ni plantilla de CI | el mismo archivo: existen `check-commit-msg.sh`, `check-commit-msg.ps1` y `.specify/templates/ci/conventional-commits.yml` con `permissions: contents: read` |
 | D22-04 | un mensaje inválido podía commitearse | el mismo archivo: bash y PowerShell aceptan `feat: x`, `fix(api)!: x`, un pie `BREAKING CHANGE:`, `Merge 001-x` y `Revert "..."`; rechazan `speckit.specify`, `[Spec Kit] Add specification`, `Feat: x`, un tipo desconocido y una descripción vacía |
 | D22-05 | no había hook `commit-msg` | el mismo archivo, en un repo temporal con `core.hooksPath .githooks`: un commit inválido sale distinto de 0 y uno válido sale 0 |
@@ -360,6 +360,25 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D26-15 | `no-magic-numbers` era warning y `Number("14")` esquivaba el gate | el mismo archivo: `.oxlintrc.json` trae `error`, `lint:fast` termina en `oxlint --deny-warnings` y `DEFAULT_LOG_FILE_RETENTION_DAYS` es 14. `check-gate-gaming.mjs --self-test` falla el fixture `f-wrapped` y pasa justificado |
 | D26-16 | un criterio de aceptación podía quedar sin test, o un test citar un id inexistente | el mismo archivo: `check-spec-traceability.mjs --self-test` falla los fixtures `missing` y `unknown` y pasa `ok`. La plantilla de spec numera `AC-01`. `lint-gates.yml` corre el check con `if: always()` |
 | D26-17 | una dependencia nueva podía no existir, tener menos de 30 días o traer otra licencia | el mismo archivo: `check-new-deps.mjs --self-test` falla joven, ausente, registro caído y licencia fuera de `deps.allowedLicenses`, y pasa con MIT viejo o con `## Excepciones de gates`. Sin red |
+
+## Seguridad de revisión (v1.4.5-mas.4)
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D27-01 | el asunto del commit se interpolaba en un comando de shell | `tests/test_mas_v145_mas4.py`: los skills de fase e implement escriben `.git/COMMIT_MSG` y usan `git commit -F`; `auto-commit.sh` y `release-trigger.yml` no meten `${{ }}` ni el mensaje dentro de `git commit -m` |
+| D27-02 | publish-metrics descargaba el artefacto de cualquier run | el mismo archivo: `nestjs-react-metrics.yml` y `harness-weekly.yml` limitan `workflow_run` a su workflow de CI, `main`, `push`, `success` y el mismo repositorio, descargan solo `github.event.workflow_run.id`, y `acceptTelemetry` rechaza tamaño, esquema y caracteres de control antes de publicar. El job solo tiene `actions: read` y `contents: write` |
+| D27-03 | `check-new-deps.mjs` aceptaba una caché commiteada del registro, también si un symlink externo resolvía dentro del worktree | el mismo archivo: `readExternalCache` ignora una ruta dentro del worktree, `cacheDirIsExternal` usa `realpathSync` en la raíz y en la caché si existe, `trackedRegistryCache` falla si `node_modules/.cache/npm-registry/` está en git, `.gitignore` la ignora y `lint-gates.yml` restaura `actions/cache` con `hashFiles('pnpm-lock.yaml')`. `test_d27_09_symlink_cache_inside_the_worktree_is_rejected` |
+| D27-04 | la licencia se leía de `dist-tags.latest` y no de la versión pineada, y una versión con `/` o `..` podía pedir `latest` | el mismo archivo: `versionRegistryUrl` codifica cada segmento con `encodeURIComponent`, solo arma la URL si la versión es semver estricto, el `version` del registro tiene que ser el del lock y la integridad del lock se compara con `dist.integrity`. Sin integridad no aprueba. El test comprueba el host con `new URL(url).hostname`, no con una subcadena |
+| D27-05 | `writes redacted JSON when a path is set` leía el archivo antes de que pino terminara de escribirlo y `JSON.parse` veía una línea vacía | `apps/api/src/logging/pino-options.ts`: `writeRolledLog` espera `logger.flush` y el evento `finish` del stream antes de resolver. Lo cubre `logging.spec.ts` en el job `reference`. El PR no tocó ese spec; el fallo era la carrera |
+| D27-06 | `node-ipc@9.1.1/../latest` pedía la licencia de `latest` | `tests/test_mas_v145_mas4.py`: `isStrictSemver` rechaza esa versión, `versionRegistryUrl` devuelve null y `review` no la aprueba aunque el registro diga MIT |
+| D27-07 | el registro podía devolver otra versión que la pineada | el mismo archivo: `review` falla si `publishedVersion` no es la del lock |
+| D27-08 | un pin sin integridad quedaba aprobado | el mismo archivo: `review` falla si el pin no trae `integrity` |
+| D27-09 | un symlink fuera del repo que apuntaba adentro pasaba como caché externa | el mismo archivo: `cacheDirIsExternal` resuelve el symlink con `realpathSync` y lo trata como interno |
+| D27-10 | el job `reference` (142673138835 en `dd60d0d` y 142677179335 en `e404257`) salía 1 después del caso negativo de fidelity | esas líneas son el caso negativo de `fixtures/fidelity/mismatch`, que el workflow exige. El exit 1 era `pnpm audit --audit-level=high` por `cross-spawn` `GHSA-ghv9-86vm-4v8m`. `pnpm-workspace.yaml` fija `cross-spawn` en `7.1.2` (Node `>=8`, no exige más que 26.13.1) y el lockfile se regeneró. `pnpm audit --audit-level=high` sale 0 |
+| D27-11 | una caché externa sin `publishedVersion` hacía que `review` devolviera `[]` | `readExternalCache` exige `publishedVersion` string igual a la versión pineada. `review` trata un `publishedVersion` ausente como fallo. La clave de `actions/cache` termina en `REGISTRY_CACHE_SCHEMA` (`schema-2`) |
+| D27-12 | `publishedVersion` numérico se saltaba la comparación | el mismo archivo: si no es string, `review` no aprueba y la caché se descarta |
+| D27-13 | `integrityMismatch: false` guardado en la caché ocultaba otra integridad | la caché no se cree ese booleano: `publishedIntegrity` se compara con la integridad del lock al leer y otra vez en `review` |
+| D27-14 | una integridad distinta a la del lock podía acompañar `integrityMismatch: false` | `cachedRecordIsValid` exige que `integrity` y `publishedIntegrity` sean la del lock. Si no, `readExternalCache` devuelve null y `review` no aprueba |
 
 ## Minutos de CI (v1.4.5-mas.5)
 

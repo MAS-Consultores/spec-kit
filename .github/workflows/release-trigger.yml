@@ -64,24 +64,32 @@ jobs:
           fi
 
       - name: Check if tag already exists
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if git rev-parse "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "Error: Tag ${{ steps.version.outputs.tag }} already exists!"
+          if git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Error: Tag $RELEASE_TAG already exists!"
             exit 1
           fi
 
       - name: Create release branch
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          BRANCH="chore/release-${{ steps.version.outputs.tag }}"
+          BRANCH="chore/release-$RELEASE_TAG"
           git checkout -b "$BRANCH"
           echo "branch=$BRANCH" >> $GITHUB_ENV
 
       - name: Update pyproject.toml
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sed -i "s/version = \".*\"/version = \"${{ steps.version.outputs.version }}\"/" pyproject.toml
-          echo "Updated pyproject.toml to version ${{ steps.version.outputs.version }}"
+          sed -i "s/version = \".*\"/version = \"$RELEASE_VERSION\"/" pyproject.toml
+          echo "Updated pyproject.toml to version $RELEASE_VERSION"
 
       - name: Update CHANGELOG.md
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ -f "CHANGELOG.md" ]; then
             DATE=$(date +%Y-%m-%d)
@@ -103,7 +111,7 @@ jobs:
             # Create new changelog entry — insert after the marker comment
             NEW_ENTRY=$(printf '%s\n' \
               "" \
-              "## [${{ steps.version.outputs.version }}] - $DATE" \
+              "## [$RELEASE_VERSION] - $DATE" \
               "" \
               "### Changed" \
               "" \
@@ -118,6 +126,8 @@ jobs:
           fi
 
       - name: Commit version bump
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ -f "CHANGELOG.md" ]; then
             git add pyproject.toml CHANGELOG.md
@@ -128,21 +138,29 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "chore: bump version to ${{ steps.version.outputs.version }}"
+            printf 'chore: bump version to %s\n' "$RELEASE_VERSION" > "$RUNNER_TEMP/commit-msg.txt"
+            git commit -F "$RUNNER_TEMP/commit-msg.txt"
             echo "Changes committed"
           fi
 
       - name: Create and push tag
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_BRANCH: ${{ env.branch }}
         run: |
-          git tag -a "${{ steps.version.outputs.tag }}" -m "Release ${{ steps.version.outputs.tag }}"
-          git push origin "${{ env.branch }}"
-          git push origin "${{ steps.version.outputs.tag }}"
-          echo "Branch ${{ env.branch }} and tag ${{ steps.version.outputs.tag }} pushed"
+          printf 'Release %s\n' "$RELEASE_TAG" > "$RUNNER_TEMP/tag-msg.txt"
+          git tag -a "$RELEASE_TAG" -F "$RUNNER_TEMP/tag-msg.txt"
+          git push origin "$RELEASE_BRANCH"
+          git push origin "$RELEASE_TAG"
+          echo "Branch $RELEASE_BRANCH and tag $RELEASE_TAG pushed"
 
       - name: Bump to dev version
         id: dev_version
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_BRANCH: ${{ env.branch }}
         run: |
-          IFS='.' read -r MAJOR MINOR PATCH <<< "${{ steps.version.outputs.version }}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$RELEASE_VERSION"
           NEXT_DEV="$MAJOR.$MINOR.$((PATCH + 1)).dev0"
           echo "dev_version=$NEXT_DEV" >> $GITHUB_OUTPUT
           sed -i "s/version = \".*\"/version = \"$NEXT_DEV\"/" pyproject.toml
@@ -150,29 +168,38 @@ jobs:
           if git diff --cached --quiet; then
             echo "No dev version changes to commit"
           else
-            git commit -m "chore: begin $NEXT_DEV development"
-            git push origin "${{ env.branch }}"
+            printf 'chore: begin %s development\n' "$NEXT_DEV" > "$RUNNER_TEMP/commit-msg.txt"
+            git commit -F "$RUNNER_TEMP/commit-msg.txt"
+            git push origin "$RELEASE_BRANCH"
             echo "Bumped to dev version $NEXT_DEV"
           fi
 
       - name: Open pull request
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PAT }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_BRANCH: ${{ env.branch }}
+          DEV_VERSION: ${{ steps.dev_version.outputs.dev_version }}
         run: |
           gh pr create \
             --base main \
-            --head "${{ env.branch }}" \
-            --title "chore: release ${{ steps.version.outputs.version }}, begin ${{ steps.dev_version.outputs.dev_version }} development" \
-            --body "Automated release of ${{ steps.version.outputs.version }}.
+            --head "$RELEASE_BRANCH" \
+            --title "chore: release $RELEASE_VERSION, begin $DEV_VERSION development" \
+            --body "Automated release of $RELEASE_VERSION.
 
-          This PR was created by the Release Trigger workflow. The git tag \`${{ steps.version.outputs.tag }}\` has already been pushed and the release artifacts are being built.
+          This PR was created by the Release Trigger workflow. The git tag \`$RELEASE_TAG\` has already been pushed and the release artifacts are being built.
 
-          Merging this PR will set \`main\` to \`${{ steps.dev_version.outputs.dev_version }}\` so that development installs are clearly marked as pre-release."
+          Merging this PR will set \`main\` to \`$DEV_VERSION\` so that development installs are clearly marked as pre-release."
 
       - name: Summary
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          DEV_VERSION: ${{ steps.dev_version.outputs.dev_version }}
         run: |
-          echo "✅ Version bumped to ${{ steps.version.outputs.version }}"
-          echo "✅ Tag ${{ steps.version.outputs.tag }} created and pushed"
-          echo "✅ Dev version set to ${{ steps.dev_version.outputs.dev_version }}"
+          echo "✅ Version bumped to $RELEASE_VERSION"
+          echo "✅ Tag $RELEASE_TAG created and pushed"
+          echo "✅ Dev version set to $DEV_VERSION"
           echo "✅ PR opened to merge version bump into main"
           echo "🚀 Release workflow is building artifacts from the tag"

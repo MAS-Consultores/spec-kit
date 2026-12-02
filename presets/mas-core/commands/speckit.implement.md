@@ -71,10 +71,14 @@ MUST follow Conventional Commits 1.0.0
 `<type>[optional scope][!]: <description>`. Allowed types: `feat`, `fix`,
 `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 The description is imperative, has no trailing period, and the header is at
-most 100 characters. Before `git commit`, require exit code 0 from:
+most 100 characters. Write that subject to `.git/COMMIT_MSG` with the
+file-editing tool. Do not place `<message>`, the feature name, or any other
+workspace text inside a shell command, and do not use `git commit -m`.
+Before `git commit`, require exit code 0 from the validator on that file, then
+commit the file:
 
-- Bash: `.specify/scripts/bash/check-commit-msg.sh "<message>"`
-- PowerShell: `.specify/scripts/powershell/check-commit-msg.ps1 "<message>"`
+- Bash: `.specify/scripts/bash/check-commit-msg.sh .git/COMMIT_MSG` and `git commit -F .git/COMMIT_MSG`
+- PowerShell: `.specify/scripts/powershell/check-commit-msg.ps1 .git/COMMIT_MSG` and `git commit -F .git/COMMIT_MSG`
 
 Examples: `feat(auth): add login form`, `test(api): cover refresh token reuse`.
 Do not use `speckit.implement` or `[Spec Kit]` as the commit message.

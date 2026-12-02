@@ -4,7 +4,11 @@
 
 ## [1.4.5+mas.5] - 2026-12-02
 
-El preset `nestjs-react` gasta menos minutos de GitHub Actions. Los workflows del esqueleto cancelan corridas obsoletas, salvo los que publican. `integration` y `upgrade-datos` esperan a `verify`. Los gates baratos comparten un install. La mutación corre solo si el diff tiene código mutable y mantiene el umbral. `visual.yml` sale del pull request. La constitución pasa a 1.3.0: el agente corre `pnpm verify` antes de pushear y no relanza CI sin un cambio.
+El preset `nestjs-react` gasta menos minutos de GitHub Actions. Los workflows del esqueleto cancelan corridas obsoletas, salvo los que publican. `integration` y `upgrade-datos` esperan a `verify`. Los gates baratos comparten un install. La mutación corre solo si el diff tiene código mutable y mantiene el umbral. `visual.yml` sale del pull request. La constitución pasa a 1.3.0: el agente corre `pnpm verify` antes de pushear y no relanza CI sin un cambio. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`.
+
+## [1.4.5+mas.4] - 2026-12-01
+
+Parche de seguridad del preset `nestjs-react` y de los commits del fork. La extensión git pasa a 1.0.11 porque el commit deja de interpolar el mensaje en el shell. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada. `writeRolledLog` no resuelve hasta `logger.flush` y el `finish` del archivo, así el spec de logging no lee una línea a medias.
 
 ## [1.4.5+mas.3] - 2026-11-27
 
