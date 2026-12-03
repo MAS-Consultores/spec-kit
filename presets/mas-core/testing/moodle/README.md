@@ -3,7 +3,7 @@
 > **Spec Kit MAS:** este kit lo instala `specify init --stack <stack>`. Los archivos de proyecto
 > (`.github/workflows/tests.yml`, `.github/scripts/`, `e2e/`) se escriben en la raíz solo si no existen;
 > la copia completa, con ejemplos, queda en `.specify/testing/`. Reglas fijas del kit: runners
-> `ubuntu-24.04`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
+> `ubuntu-latest`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
 > Revisa un proyecto con `python3 .specify/testing/check_testing_config.py` o con la skill
 > `mas-testing-config`. Las secciones de "copiar" siguen valiendo para instalar el kit a mano.
 
@@ -101,7 +101,7 @@ Después:
 
 ### Para CI (GitHub Actions)
 
-Todo lo instala el workflow: PHP `PHP_VERSION` (`shivammathur/setup-php`), **MySQL 8.4** (service `mysql:8.4`, usuario `root` sin clave, `utf8mb4_unicode_ci`), Composer, Chrome + chromedriver (Behat), Node @@NODE_VERSION@@ para Playwright (`actions/setup-node@v7`, que ella misma corre en Node 24), locale `en_AU.UTF-8` (sin él la init de PHPUnit de Moodle aborta). El runner está fijado a `ubuntu-24.04`.
+Todo lo instala el workflow: PHP `PHP_VERSION` (`shivammathur/setup-php`), **MySQL 8.4** (service `mysql:8.4`, usuario `root` sin clave, `utf8mb4_unicode_ci`), Composer, Chrome + chromedriver (Behat), Node @@NODE_VERSION@@ para Playwright (`actions/setup-node@v7`, que ella misma corre en Node 24), locale `en_AU.UTF-8` (sin él la init de PHPUnit de Moodle aborta). El runner está fijado a `ubuntu-latest`.
 
 > Moodle 5.3 exige MySQL ≥ 8.4, MariaDB ≥ 11.4 o PostgreSQL ≥ 17 (`public/admin/environment.xml`). Si tu core es 4.x puedes bajar la imagen a `mysql:8.0`.
 
@@ -349,7 +349,7 @@ El camino de plugin único (`plugin-ci-install.sh`) le pasa el motor a `moodle-p
 | `phpunit/cli/init.php` aborta por locale | Falta `en_AU.UTF-8`; el workflow lo genera (`sudo locale-gen en_AU.UTF-8`). En local: `locale -a` |
 | `install_database.php`: "MySQL 8.4 required" / versión insuficiente | Moodle 5.x exige MySQL ≥ 8.4; sube la imagen del service (o baja `MOODLE_BRANCH`) |
 | MySQL: error de collation / "Specified key was too long" | La BD debe ser `utf8mb4` con collation `utf8mb4_unicode_ci` o `utf8mb4_general_ci`; `create-db.sh` la crea así y `write-config.sh` pone `dboptions['dbcollation']`. En 8.x `innodb_large_prefix` ya no es necesario |
-| `mysql: command not found` en el runner | `create-db.sh` usa el cliente `mysql` que trae `ubuntu-24.04`; si usas otro runner instala `mysql-client` o crea la BD con `docker exec` en el service |
+| `mysql: command not found` en el runner | `create-db.sh` usa el cliente `mysql` que trae `ubuntu-latest`; si usas otro runner instala `mysql-client` o crea la BD con `docker exec` en el service |
 | PHPUnit/Behat en local sobre la BD del proyecto: miedo a pisar datos | Usan **otro prefijo** (`t_` / `b_`) en la misma base; no tocan las tablas `mdl_`. Aun así, nunca apuntes `config.php` de tests a producción |
 | PHPUnit dice "No tests executed" en un plugin | Los archivos no terminan en `_test.php`, o falta `--test-suffix=_test.php` |
 | `tests/integration` corre 0 casos (exit 1, JUnit vacío) | La carpeta no está en `<testsuites>` del `phpunit.xml` generado. Usa `register-integration-suite.php` y `phpunit -c phpunit.integration.xml` (así lo hace el workflow) |

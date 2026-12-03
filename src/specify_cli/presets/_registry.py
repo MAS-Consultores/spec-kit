@@ -9,6 +9,17 @@ from typing import Dict, List, Optional
 from ..extensions import normalize_priority
 
 
+def preset_resolution_sort_key(pack_id: str, priority: object) -> tuple:
+    """Sort key for preset resolution and ``specify preset list``.
+
+    Lower priority numbers win. At the same number ``mas-core`` stays after
+    every other preset (alphabetical order would put it before ``mas-stack-*``),
+    then the remaining ids sort alphabetically.
+    """
+    family = 1 if pack_id == "mas-core" else 0
+    return (normalize_priority(priority), family, pack_id)
+
+
 class PresetRegistry:
     """Manages the registry of installed presets."""
 
@@ -206,8 +217,9 @@ class PresetRegistry:
         """Get all installed presets sorted by priority.
 
         Lower priority number = higher precedence (checked first).
-        Presets with equal priority are sorted alphabetically by ID
-        for deterministic ordering.
+        Equal priorities stay deterministic: ``mas-stack-*`` stays above
+        ``mas-core`` so a tie does not replace stack composition with the
+        core layer, then remaining IDs sort alphabetically.
 
         Args:
             include_disabled: If True, include disabled presets. Default False.
@@ -231,7 +243,7 @@ class PresetRegistry:
             sortable_packs.append((pack_id, metadata_copy))
         return sorted(
             sortable_packs,
-            key=lambda item: (item[1]["priority"], item[0]),
+            key=lambda item: preset_resolution_sort_key(item[0], item[1]["priority"]),
         )
 
     def is_installed(self, pack_id: str) -> bool:

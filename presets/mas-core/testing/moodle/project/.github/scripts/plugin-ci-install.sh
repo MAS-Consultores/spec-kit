@@ -48,7 +48,7 @@ cd "$ROOT"
 # También lee NODE_VERSION: el workflow lo fija en la versión de Playwright (Node 26), pero
 # `npx grunt ignorefiles` del core exige el Node de su .nvmrc (Moodle 5.3: >=22.11 <23) y
 # falla con "Node version not satisfied". Se quita NODE_VERSION para que use el .nvmrc de
-# Moodle vía nvm (NVM_DIR viene en los runners ubuntu-24.04).
+# Moodle vía nvm (NVM_DIR viene en los runners ubuntu-latest).
 env -u NODE_VERSION \
   DB="${DB:-${DB_TYPE:-mysqli}}" MOODLE_BRANCH="${MOODLE_BRANCH:-MOODLE_503_STABLE}" \
   moodle-plugin-ci "${ARGS[@]}"

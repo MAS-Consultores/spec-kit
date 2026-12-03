@@ -4,7 +4,7 @@
 Reglas (las mismas que instala `specify init --stack <stack>`):
   - Node: `.nvmrc` / `.node-version` con la versión exacta; `engines.node`, `volta.node`,
     `actions/setup-node` y las imágenes `node:` de Dockerfiles y workflows con el mismo major.
-  - Runners de GitHub Actions: todos los jobs con `runs-on: ubuntu-24.04`.
+  - Runners de GitHub Actions: todos los jobs con `runs-on: ubuntu-latest`.
   - Playwright: `screenshot`, `video` y `trace` en `'off'` en cada playwright*.config.*;
     nada de `page.screenshot()` ni `toHaveScreenshot()` en los specs (salvo carpetas visuales
     declaradas con --allow-visual-dir).
@@ -14,7 +14,7 @@ Reglas (las mismas que instala `specify init --stack <stack>`):
 
 Uso:
   python3 .specify/testing/check_testing_config.py [--root .] [--node 26.13.1]
-      [--runner ubuntu-24.04] [--allow-visual-dir apps/web/e2e/visual] [--json]
+      [--runner ubuntu-latest] [--allow-visual-dir apps/web/e2e/visual] [--json]
 
 Sale con 1 si hay algún ERROR. Solo usa la biblioteca estándar de Python 3.9+.
 """
@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 DEFAULT_NODE = "26.13.1"
-DEFAULT_RUNNER = "ubuntu-24.04"
+DEFAULT_RUNNER = "ubuntu-latest"
 SKIP_DIRS = {
     # "Vendor": dependencias de Composer en CakePHP 2 (app/Vendor).
     ".git", "node_modules", "vendor", "Vendor", "moodle-core", ".specify", "playwright-report",
@@ -37,7 +37,7 @@ SKIP_DIRS = {
 PLAYWRIGHT_KEYS = ("screenshot", "video", "trace")
 TEST_RUNNER_RE = re.compile(r"playwright test|phpunit|vitest|moodle-plugin-ci|(?:pnpm|npm|yarn)(?: run)? test")
 TOKEN_RE = re.compile(r"@@[A-Z][A-Z0-9_]*@@")
-# Majors de acciones verificados con runners ubuntu-24.04 (runtime node24, runner >= 2.327.1).
+# Majors de acciones verificados con runners ubuntu-latest (runtime node24, runner >= 2.327.1).
 # Si un workflow usa uno menor se avisa (WARN): puede ser una decisión del proyecto.
 MIN_ACTION_MAJOR = {
     "actions/checkout": 7,
@@ -349,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=".", help="raíz del proyecto (default: cwd)")
     parser.add_argument("--node", default=None, help="versión exacta de Node (default: .specify/testing/kit.json o 26.13.1)")
-    parser.add_argument("--runner", default=DEFAULT_RUNNER, help="runner obligatorio (default: ubuntu-24.04)")
+    parser.add_argument("--runner", default=DEFAULT_RUNNER, help="runner obligatorio (default: ubuntu-latest)")
     parser.add_argument("--allow-visual-dir", action="append", default=[],
                         help="carpeta (relativa) con tests visuales aprobados donde se permite toHaveScreenshot")
     parser.add_argument("--json", action="store_true", help="salida JSON")

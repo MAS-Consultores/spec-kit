@@ -2,6 +2,10 @@ name: Lint & Security
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["main"]
@@ -14,7 +18,7 @@ jobs:
   checks:
     name: Lint & dependency audit
     if: ${{ github.event_name != 'schedule' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       DOC_GLOBS: |
         docs/**/*.md
@@ -154,7 +158,7 @@ jobs:
         with:
           globs: ${{ env.DOC_GLOBS }}
 
-      # shellcheck is preinstalled on ubuntu-24.04 runners.
+      # shellcheck is preinstalled on ubuntu-latest runners.
       # Start at --severity=error to block real bugs without flagging style
       # (notably SC2155). Tighten in a follow-up after cleanup.
       - name: Run shellcheck on shell scripts
@@ -192,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - name: Checkout

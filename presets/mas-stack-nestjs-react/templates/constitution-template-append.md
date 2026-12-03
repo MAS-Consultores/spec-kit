@@ -213,11 +213,11 @@ Reglas medibles, en `pnpm lint`:
 - F1: `mas/max-callable-params` máximo 3. Los constructores NestJS con DI no cuentan. `max-params` de ESLint queda apagado para no duplicar el conteo
 - G30: `sonarjs/cognitive-complexity` ≤ 15, `max-depth` 3, `max-lines-per-function` 60. Los tests no cuentan para el tope de líneas
 - `@typescript-eslint/no-explicit-any` es error en todo el esqueleto, incluidos contratos, DTOs y exports públicos. Desactivarlo sigue prohibido
-- C5: `mas/no-commented-code` en warn. G25: `no-magic-numbers` en warn (permitidos -1, 0, 1 y los códigos HTTP; tests excluidos)
+- C5: `mas/no-commented-code` en warn. G25: `no-magic-numbers` en error (permitidos -1, 0, 1 y los códigos HTTP; tests excluidos). `pnpm lint:fast` falla si oxlint avisa o si queda un número mágico.
 - knip (código, exports, archivos y dependencias sin uso) y `sonarjs/no-identical-functions` más jscpd
 - `mas/no-hidden-service-deps` (adopción: warn en lo existente, error en el diff): un `*.service.ts` no llama a `Date.now()`, `new Date()` sin argumento ni `Math.random()`, y no hace `new` de una clase con efectos. Inyecta `SystemClock` e `SystemIdGenerator` de `apps/api/src/modules/platform`
 
-Adopción: lo existente queda en warn y entra al trinquete `quality-baseline.json` (por regla y archivo, más clones de jscpd y hallazgos de knip). El CI falla si un conteo sube. Si baja, el mismo PR corre `node scripts/check-quality-baseline.mjs --update`. `scripts/check-diff-quality.mjs` trata warn de adopción como error en las líneas nuevas del diff. El paso a error total está en `docs/quality-loop.md`.
+Adopción: `no-magic-numbers` es error. `mas/no-commented-code` y `mas/no-hidden-service-deps` quedan en warn y entran al trinquete `quality-baseline.json` (por regla y archivo, más clones de jscpd y hallazgos de knip). El CI falla si un conteo sube. Si baja, el mismo PR corre `node scripts/check-quality-baseline.mjs --update`. `scripts/check-diff-quality.mjs` trata esos warn como error en las líneas nuevas del diff.
 
 `/speckit.converge` (y cualquier corrección de bugs) corre el quality loop: tras implementar y tras cada ronda, lint, knip, jscpd y dependency-cruiser, hasta 3 vueltas. Termina con cero hallazgos nuevos o con la excepción escrita (archivo, regla, motivo).
 
@@ -270,7 +270,7 @@ El mismo archivo de librerías aprobadas nombra el resto del stack. No se agrega
 - Correo: plantillas `.mjml` compiladas con `mjml` / `mjml2html` y `validationLevel: 'strict'`. La interpolación recomendada es Handlebars con `{{ }}` (escapa por defecto). `{{{ }}}` necesita una supresión justificada. No se usa `react-email`. `mas/no-handmade-email-html` (error) marca `<html`, `<table` o `<body` en strings de correo, y el triple-stash. `pnpm lint` ejecuta `scripts/check-mjml.mjs`: `fixtures/email/welcome.mjml` compila en strict y `broken.mjml` tiene que fallar
 - IA: Vercel AI SDK o el SDK oficial del proveedor, con salida validada por zod. Transcripción con `@deepgram/sdk`. `mas/no-direct-llm-fetch` (error) marca `fetch`, `axios` o `got` a `/chat/completions`, `/v1/messages`, `/completions` o `/embeddings`
 - Interfaz: `canvas-confetti` y las animaciones MUST respetar `prefers-reduced-motion` (`mas/reduced-motion-animations`, error). Visor de imágenes: `yet-another-react-lightbox`. Visor PDF en el navegador: `react-pdf` (solo visor; el texto se extrae con `unpdf`). Subida en el cliente: `react-dropzone`. Arrastre: `@dnd-kit`
-- API: `apps/api/src/main.ts` MUST llamar a `helmet()` (`mas/require-helmet`, error). Los logs MUST usar `nestjs-pino`; `no-console` está en error en `apps/api`. Un `VITE_*` con `KEY`, `SECRET` o `TOKEN` está prohibido en `apps/web` (`mas/no-secret-in-client`). `process.env` solo en `apps/api/src/config`, validado con zod (`mas/no-process-env` y `mas/no-raw-process-env`)
+- API: `apps/api/src/main.ts` MUST llamar a `helmet()` (`mas/require-helmet`, error). Los logs MUST usar `nestjs-pino` y pino, en JSON, con nivel `LOG_LEVEL` y `pino-pretty` solo en desarrollo. Cada request MUST propagar `X-Request-Id` al log y a la respuesta. MUST ocultar password, token, authorization, cookie, set-cookie, rut, email y refreshToken en cualquier anidación. Login (ok y fallido), cambios de roles o permisos y borrados MUST emitir un audit con actor, acción, recurso, resultado y requestId, sin datos personales en claro. `no-console` está en error en `apps/api/src` y `apps/web/src`; tests y scripts quedan fuera. Un `VITE_*` con `KEY`, `SECRET` o `TOKEN` está prohibido en `apps/web` (`mas/no-secret-in-client`). `process.env` solo en `apps/api/src/config`, validado con zod (`mas/no-process-env` y `mas/no-raw-process-env`)
 - Auth, recuperación de acceso, IA y subidas MUST llevar `@Throttle` o `SensitiveThrottle` (`mas/require-throttle-sensitive`, error). En el esqueleto el guard global sigue aplicando `LOGIN_THROTTLE_LIMIT`; `SensitiveThrottle` marca la ruta sin pisar ese valor
 - `socket.io`, `socket.io-client` y `ws` están prohibidos, con subrutas, salvo un requisito real y una supresión justificada
 
@@ -435,3 +435,19 @@ Zod schemas in `packages/contracts` are the ONLY validation source:
 - Validate on BOTH frontend and backend
 - Request schemas strict; response schemas strip unknown
 - RFC 9457 Problem Details for errors
+
+### CI minutes
+
+## Flujo de agentes
+
+1. Hacer commits locales seguidos, pero NO hacer push hasta que el usuario lo indique.
+Excepción para agentes en la nube: hacen push a su rama con el PR en borrador, solo cuando la funcionalidad está lista o hay un avance que valga la pena, y nunca lo marcan Ready for review sin el OK del responsable.
+2. Antes de pedir el push, correr `pnpm verify` en local y dejarlo en verde; si falla, arreglarlo primero.
+3. Mientras se itera, correr solo lo rápido: `pnpm lint:fast`, `pnpm typecheck` y los tests afectados con `vitest run --changed origin/<rama base>` (en reconocimiento la rama base es testing).
+4. En el primer push, abrir el PR como borrador y marcarlo Ready for review solo cuando el usuario lo indique.
+5. Un PR por funcionalidad, sin juntar features; si crece mucho, proponer dividirlo.
+6. Descripción del PR con Qué cambia, Por qué, Cómo probar y Tests (no basta el resumen de CodeRabbit). Que sea coherente con .github/pull_request_template.md y con la regla de PR existente.
+7. Nada de commits sueltos de "fix CI": si el CI falla, juntar los arreglos y avisar antes de volver a hacer push.
+8. No subir archivos basura (Zone.Identifier, .env, builds). El .gitignore cubre `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.
+
+Agents MUST run `pnpm verify` locally and see it pass before `git push`. Do not re-run GitHub Actions when the log and the tree are unchanged. Workflow concurrency may cancel a superseded run. It MUST NOT cancel a workflow that publishes or writes (`release`, `publish-metrics`). `visual.yml` is nightly or manual and MUST NOT take screenshots. Mutation, diff-quality, and e2e that are not critical do not run on a draft pull request; they start on `ready_for_review`. verify, lint-gates, security, and e2e-critical still run on a draft. Mutation stays at its configured threshold. None of these timing rules lower a lint rule, a ratchet, a coverage floor, or a security gate.

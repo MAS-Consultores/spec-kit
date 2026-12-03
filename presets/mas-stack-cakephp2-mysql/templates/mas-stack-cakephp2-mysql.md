@@ -26,7 +26,7 @@ Incluye la base mas-core (principios XII y XIII). Legacy: PHPMD, jscpd y phpcs i
 
 ## Testing automático
 
-`specify init --stack cakephp2-mysql` instala el kit de `mas-core/testing`: `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` (solo los archivos que no existían). La copia completa, los ejemplos y `kit.json` quedan en `.specify/testing/`. Capas: unitarios con `AllUnit` (CakeTestCase) → integración con MySQL 5.7 (`AllIntegration` si existe) → Playwright si hay specs en `e2e/`. MySQL 5.7 corre en `ubuntu-24.04` con `--ulimit nofile=65536:65536`. Reglas: Node 26.13.1, runners `ubuntu-24.04`, Playwright sin screenshots, video ni trace, y cero tests en una capa obligatoria = rojo. Revisa con `python3 .specify/testing/check_testing_config.py` o la skill `mas-testing-config`.
+`specify init --stack cakephp2-mysql` instala el kit de `mas-core/testing`: `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` (solo los archivos que no existían). La copia completa, los ejemplos y `kit.json` quedan en `.specify/testing/`. Capas: unitarios con `AllUnit` (CakeTestCase) → integración con MySQL 5.7 (`AllIntegration` si existe) → Playwright si hay specs en `e2e/`. MySQL 5.7 corre en `ubuntu-latest` con `--ulimit nofile=65536:65536`. Reglas: Node 26.13.1, runners `ubuntu-latest`, Playwright sin screenshots, video ni trace, y cero tests en una capa obligatoria = rojo. Revisa con `python3 .specify/testing/check_testing_config.py` o la skill `mas-testing-config`.
 
 Reglas de tests del principio V para este stack (legacy, sin reescribir módulos fuera de la spec):
 

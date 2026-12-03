@@ -53,7 +53,7 @@ Incluye la base mas-core. `moodle-plugin-ci` aplica al plugin. PHPMD y jscpd blo
 
 ## Testing automático
 
-`specify init --stack moodle5-plugin` instala el kit de `mas-core/testing`: `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` (solo los archivos que no existían). La copia completa, los ejemplos y `kit.json` quedan en `.specify/testing/`. Capas: unitarios sin Moodle → PHPUnit y Behat de Moodle (`moodle-plugin-ci`, MOODLE_503_STABLE, PHP 8.3, MySQL 8.4) → Playwright contra `php -S`. Un repo con `version.php` y `$plugin->component` en la raíz se monta solo en su carpeta del core (`MOODLE_LAYOUT=plugin`). Reglas: Node 26.13.1, runners `ubuntu-24.04`, Playwright sin screenshots, video ni trace, y cero tests en una capa obligatoria = rojo. Revisa con `python3 .specify/testing/check_testing_config.py` o la skill `mas-testing-config`.
+`specify init --stack moodle5-plugin` instala el kit de `mas-core/testing`: `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` (solo los archivos que no existían). La copia completa, los ejemplos y `kit.json` quedan en `.specify/testing/`. Capas: unitarios sin Moodle → PHPUnit y Behat de Moodle (`moodle-plugin-ci`, MOODLE_503_STABLE, PHP 8.3, MySQL 8.4) → Playwright contra `php -S`. Un repo con `version.php` y `$plugin->component` en la raíz se monta solo en su carpeta del core (`MOODLE_LAYOUT=plugin`). Reglas: Node 26.13.1, runners `ubuntu-latest`, Playwright sin screenshots, video ni trace, y cero tests en una capa obligatoria = rojo. Revisa con `python3 .specify/testing/check_testing_config.py` o la skill `mas-testing-config`.
 
 Reglas de tests del principio V para este stack:
 

@@ -4,11 +4,9 @@
 
 ## [Unreleased]
 
-Kits de testing automático por stack en `presets/mas-core/testing/`, basados en los kits de Moodle 5, Laravel y CakePHP 2. `specify init --stack` los renderiza, copia todo a `.specify/testing/` y escribe en la raíz `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` solo si no existen. Todos usan Node 26.13.1, runners `ubuntu-24.04` y Playwright 1.65 con `screenshot`, `video` y `trace` en `'off'`. Nuevos: el revisor `check_testing_config.py`, la skill `mas-testing-config` y `python -m specify_cli.mas_testing render`. Correcciones sobre los kits originales: caché de npm sin lockfile, falsos "sin tests" por `pipefail`, repos de un solo plugin Moodle, Behat de proyecto atado a Moodle 5.0, pasos que no propagaban el código de salida, sesión `array` en el e2e de Laravel, `DB_PORT` ignorado en CakePHP y el parser de texto de PHPUnit en `report.py`. Las plantillas de CI de mas-core y los workflows del esqueleto nestjs-react pasan de `ubuntu-latest` a `ubuntu-24.04`.
+Kits de testing automático por stack en `presets/mas-core/testing/`, basados en los kits de Moodle 5, Laravel y CakePHP 2. `specify init --stack` los renderiza, copia todo a `.specify/testing/` y escribe en la raíz `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` solo si no existen. Todos usan Node 26.13.1, runners `ubuntu-latest` y Playwright 1.65 con `screenshot`, `video` y `trace` en `'off'`. Nuevos: el revisor `check_testing_config.py`, la skill `mas-testing-config` y `python -m specify_cli.mas_testing render`. Correcciones sobre los kits originales: caché de npm sin lockfile, falsos "sin tests" por `pipefail`, repos de un solo plugin Moodle, Behat de proyecto atado a Moodle 5.0, pasos que no propagaban el código de salida, sesión `array` en el e2e de Laravel, `DB_PORT` ignorado en CakePHP y el parser de texto de PHPUnit en `report.py`.
 
 Los stacks `moodle5-portal` y `moodle5-plugin` pasan a Moodle 5.3 (`MOODLE_503_STABLE`): PHP 8.3, MySQL 8.4, PHPUnit `^12` y `moodle-plugin-ci ^4.5.12`. El e2e de todos los kits usa TypeScript `^7.0.2`. Las acciones de los kits suben a `checkout@v7`, `setup-node@v7`, `cache@v6`, `upload-artifact@v7` y `setup-chromedriver@v3`. Las de nestjs-react suben a `setup-node` v7.1.0 y `cache` v6.1.0 por SHA. El revisor avisa cuando un workflow usa un major anterior.
-
-Los workflows del propio repo, salvo los `*.lock.yml` que genera gh-aw, pasan a `ubuntu-24.04`.
 
 El kit agrega al `.gitignore` de la raíz `/reports/` (todos los kits) y `/moodle-core/` (stacks Moodle). Si el archivo existe, solo agrega las líneas que faltan, sin duplicarlas y con sus mismos saltos de línea; si no existe, lo crea. `kit.json` registra `gitignore` y `gitignore_added`, y el revisor avisa cuando falta alguna de esas líneas.
 
@@ -27,6 +25,35 @@ Correcciones:
 - `write-config.sh --behat` usa la URL pedida como `behat_wwwroot` y deja `wwwroot` en `MOODLE_NON_BEHAT_WWWROOT` (default `http://localhost`), porque Moodle aborta si son iguales.
 - Los kits pasan shellcheck sin avisos: `has-e2e.sh` de CakePHP 2 pierde un bucle de un solo elemento (SC2043) y el workflow de Moodle usa `cmd || STATUS=1` en vez de revisar `$?` (SC2181).
 - El revisor ignora `app/Vendor/`, las dependencias de Composer en CakePHP 2. Antes revisaba los workflows de esos paquetes.
+## [1.4.5+mas.5] - 2026-12-02
+
+Tercer corte. Stryker sigue en `--incremental` con el mismo `thresholds.break` y solo corre, e instala, si el diff tiene código mutable. El job `mutation` espera a `diff-quality`. En un pull request borrador no corren mutation, diff-quality ni los e2e que no son critical; arrancan en `ready_for_review` y el check obligatorio termina en skipped. verify, lint-gates, security y e2e-critical sí corren en borrador. La constitución pasa a 1.3.0. La sección `## Flujo de agentes` (ocho puntos y la excepción de agentes en la nube, el mismo texto) queda en la constitución del stack, en `AGENTS.md` y en `.cursor/rules/ci-minutes.mdc`, y `specify preset update` la repone. `pnpm lint:fast` y `pnpm typecheck` ya están en el `package.json` raíz. El `.gitignore` ignora `*:Zone.Identifier`, `.env*` salvo `.env.example`, `dist` y `build`.
+
+## Unreleased — CI minutos (2/3)
+
+En un pull request que no apunta a `main` ni a `master`, Vitest corre con `--changed origin/<base>`. La base es `github.base_ref`. Si un archivo de producto cambiado no tiene test hermano, corre la suite completa: el gate no pasa con cobertura cero. La cobertura del diff (≥ 80 %) usa el lcov de esos tests. El ratchet global y `quality-baseline` solo corren con la suite completa (push, cron `30 6 * * *` o PR a `main`/`master`) y un PR no ejecuta `--update`. Los jobs `verify`, `integration` y `e2e-critical` agregan shards `--shard` y fallan si falla alguno. Hay caché de Vitest 5.1.0 y de los navegadores de Playwright, clavadas al lockfile.
+
+## Unreleased — CI minutos (1/3)
+
+El preset `nestjs-react` cancela corridas obsoletas, salvo los workflows que publican. `integration` y `upgrade-datos` esperan a `verify` y reutilizan el install y el build que `verify` publica como artefacto. Los gates baratos comparten un solo `pnpm install`. `ci.yml` ya no repite `pnpm audit`. Un diff de solo docs o markdown no instala. El push a `testing` o `main` es un eco. `visual.yml` sale del pull request. La caché de pnpm y la de los builds se clavean con `pnpm-lock.yaml`. El job unificado de lint-gates conserva la caché `schema-2` de `check-new-deps`. `minimatch` 11.0.0–11.0.6 (GHSA-cf2h-pxjq-68xw, vía `@nestjs/cli`) queda fijado en `11.0.7`.
+
+## [1.4.5+mas.4] - 2026-12-01
+
+Parche de seguridad del preset `nestjs-react` y de los commits del fork. La extensión git pasa a 1.0.11 porque el commit deja de interpolar el mensaje en el shell. El asunto de un commit se escribe en un archivo y entra con `git commit -F`; los workflows pasan los datos de `${{ }}` por `env`. `publish-metrics` solo publica el artefacto `harness-telemetry` del workflow de CI fijado, en un push exitoso a `main` del mismo repositorio, y solo después de validar el JSONL. `check-new-deps` no acepta una caché versionada: la caché vive en `actions/cache`, atada al hash del lockfile, y la licencia consultada es la de la versión pineada. `writeRolledLog` no resuelve hasta `logger.flush` y el `finish` del archivo, así el spec de logging no lee una línea a medias.
+
+## [1.4.5+mas.3] - 2026-11-27
+
+Parche del preset `nestjs-react` y del desempate de `specify preset list`. Oxlint corre `no-magic-numbers` en error, `max-lines`, `max-params` y `complexity`. El historial de harness vive en la rama `metrics`. Los logs de la API son JSON con pino y, si `LOG_FILE` tiene ruta, archivo rotado. Cada criterio de aceptación lleva un id que los tests citan. Una dependencia nueva se comprueba contra npm, 30 días y la allowlist de licencias.
+
+## [1.4.5+mas.2] - 2026-11-27
+
+`specify init` sin `--integration`, en modo no interactivo, reutiliza la integración ya instalada (manifiesto, estado o carpeta única) y no elige Copilot en silencio. Si hay varias y ninguna es la registrada, el comando falla y pide `--integration`. `specify preset update` con `mas-core` y `mas-stack-*` en la misma prioridad deja el stack encima del core, así que los `.composed` no se pierden. La guía de presets documenta el orden recomendado (stack 5, core 10). `specify init --force` mezcla `.specify/hygiene.yml` con lo que el proyecto ya configuró (`debug_leftovers_exclude` y el resto de claves) en lugar de resetearlo. Al cerrar `/speckit.implement` el agente recomienda el PR con `.github/pull_request_template.md` y, si el dev acepta, lo crea y lo publica sin mergearlo. `specify init` instala esa regla en `.cursor/rules/pr.mdc` o en `AGENTS.md`. La constitución pasa a 1.2.1: el cambio es un parche y no vuelve el PR bloqueante. `check-pr-body` sigue solo avisando.
+
+## [1.4.5+mas.1] - 2026-11-26
+
+MAS fork release based on upstream Spec Kit 1.4.5. Package version uses the local `+mas.N` convention; Git tags for this fork remain `vX.Y.Z-mas.N`.
+
+Upstream 1.4.5 is included in full. There are no new or removed `/speckit-*` commands. The release is bugfixes: UTF-8 (BOM, streams, CLI credentials, template output), preset and extension command resolution, Copilot hook output, and shared infrastructure writes through FileHelper. The MAS stacks, constitution (principles XI, XII, and XIII), guidelines, workflows, release tag patterns, nestjs-react quality gates, Conventional Commits, and hygiene standards stay in place. The bundled git extension stays at 1.0.10 because upstream did not change its helpers. This merge also keeps the v1.4.4-mas.4 hygiene fixes: `check-debug-leftovers` skips its own scripts, Markdown, and `.specify/`, `specify init` does not add `.specify/` to the root `.gitignore`, `specify preset update` keeps the installed priority, and the line budget ignores the copied PR template and the `commits`, `pr-hygiene`, and `security` workflows under `.github/`.
 
 ## [1.4.4+mas.4] - 2026-11-26
 
@@ -99,6 +126,31 @@ Estándares nuevos del preset `nestjs-react`:
 ## [1.4.3+mas.1] - 2026-11-20
 
 MAS fork release based on upstream Spec Kit 1.4.3. Package version uses the local `+mas.N` convention; Git tags for this fork remain `vX.Y.Z-mas.N`.
+
+## [1.4.5] - 2026-11-25
+
+### Changed
+
+- fix(extensions): keep TOML command prompts identical to the body (#5570)
+- fix(scripts): reconfigure setup_plan.py streams as UTF-8 (#5569)
+- Update SpecKit Grill Me extension to v1.0.3 (#5565)
+- fix(extensions): parse command frontmatter after a UTF-8 BOM (#5562)
+- fix(extensions): fall back to in-memory archive when the unlinked download file can't be written (#5561)
+- fix(presets): report preset layers hidden by project overrides (#5560)
+- fix: accept UTF-8 BOM in bundler JSON readers (#5557)
+- fix(extensions): keep edited skill resources on an unforced integration switch (#5495)
+- fix(integrations): decode captured dispatch_command output as UTF-8 (#5535)
+- chore: migrate shared infrastructure writes to FileHelper (#5543)
+- fix(presets): resolve script artifacts through the CLI (#5415)
+- fix(scripts): reconfigure stdout and stderr as UTF-8 in setup_tasks.py (#5555)
+- docs: add spec-visualizer to community friends (#5549)
+- [Copilot Dreaming] Avoid rejecting valid extension IDs with digits (#5548)
+- fix(copilot): suppress discarded prompt hook output (#5547)
+- fix(scripts): emit raw UTF-8 bytes without newline mangling in resolve_template.py (#5539)
+- fix(auth): decode az and gh CLI credentials as UTF-8 in caller thread (#5500)
+- fix: allow more time for loopback TLS in integration tests (#5513)
+- Add Task Consolidation extension to community catalog (#5530)
+- chore: release 1.4.4, begin 1.4.5.dev0 development (#5537)
 
 ## [1.4.4] - 2026-11-23
 

@@ -36,7 +36,7 @@ from .mas import MAS_CORE_PRESET_ID, MasStack
 NODE_VERSION = "26.13.1"
 """Exact Node.js release for every MAS testing kit (Active LTS "Lithium")."""
 
-GITHUB_RUNNER = "ubuntu-24.04"
+GITHUB_RUNNER = "ubuntu-latest"
 """Only GitHub-hosted runner label used by the kit workflows."""
 
 PLAYWRIGHT_VERSION = "1.65.1"

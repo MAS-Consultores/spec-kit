@@ -3,7 +3,7 @@
 > **Spec Kit MAS:** este kit lo instala `specify init --stack <stack>`. Los archivos de proyecto
 > (`.github/workflows/tests.yml`, `.github/scripts/`, `e2e/`) se escriben en la raíz solo si no existen;
 > la copia completa, con ejemplos, queda en `.specify/testing/`. Reglas fijas del kit: runners
-> `ubuntu-24.04`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
+> `ubuntu-latest`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
 > Revisa un proyecto con `python3 .specify/testing/check_testing_config.py` o con la skill
 > `mas-testing-config`. Las secciones de "copiar" siguen valiendo para instalar el kit a mano.
 

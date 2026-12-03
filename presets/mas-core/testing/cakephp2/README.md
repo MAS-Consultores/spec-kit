@@ -3,13 +3,13 @@
 > **Spec Kit MAS:** este kit lo instala `specify init --stack <stack>`. Los archivos de proyecto
 > (`.github/workflows/tests.yml`, `.github/scripts/`, `e2e/`) se escriben en la raíz solo si no existen;
 > la copia completa, con ejemplos, queda en `.specify/testing/`. Reglas fijas del kit: runners
-> `ubuntu-24.04`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
+> `ubuntu-latest`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
 > Revisa un proyecto con `python3 .specify/testing/check_testing_config.py` o con la skill
 > `mas-testing-config`. Las secciones de "copiar" siguen valiendo para instalar el kit a mano.
 
 Base reutilizable para **unitarios (AllUnit), integración (AllTests) y Playwright** en proyectos CakePHP 2 que no van a desaparecer. Misma barra que Moodle/Laravel: scripts fuera del YAML, regla “cero tests”, Step Summary y e2e que levanta la app con `php -S`.
 
-El kit respeta el legado: PHP 7.1, MySQL 5.7, `Console/cake`, fixtures. Corre en `ubuntu-24.04`.
+El kit respeta el legado: PHP 7.1, MySQL 5.7, `Console/cake`, fixtures. Corre en `ubuntu-latest`.
 
 ---
 
@@ -133,7 +133,7 @@ En CI, si necesitás schema antes del seed, descomentá `"$CAKE_BIN" schema crea
 | Falta AllUnitTest | Copiar `examples/AllUnitTest.php` |
 | 0 tests en unitarios | Falta algo en `Test/Case/Unit/` |
 | `ext-mcrypt` | El workflow ya usa `--ignore-platform-req=ext-mcrypt` |
-| MySQL 5.7 no arranca en runners nuevos | El service lleva `--ulimit nofile=65536:65536`; sin eso mysqld 5.7 se cuelga en `ubuntu-24.04` |
+| MySQL 5.7 no arranca en runners nuevos | El service lleva `--ulimit nofile=65536:65536`; sin eso mysqld 5.7 se cuelga en `ubuntu-latest` |
 | Login e2e falla tras seed mysqli | Usá `PlaywrightSeedShell` (hash Cake) |
 | `Console/cake` not found | Layout raro; revisá `cake-env.sh` |
 | Auth form distinto | Adaptá selectores en `e2e/tests/auth.spec.ts` |

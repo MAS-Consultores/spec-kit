@@ -4,6 +4,7 @@
  * configured module must be on the stryker mutate list and meet the threshold.
  *
  *   node scripts/check-mutation.mjs --self-test
+ *   node scripts/check-mutation.mjs --has-mutable
  *   node scripts/check-mutation.mjs --run
  *
  * The diff is `merge-base(HEAD, base)..HEAD`, not the dirty working tree.
@@ -12,7 +13,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,10 +25,20 @@ const referenceRoot = fileURLToPath(new URL("..", import.meta.url));
 const vitestRunner = "@stryker-mutator/vitest-runner";
 const vitestRunnerVersion = "10.1.1";
 
+export function globExcluded(file, pattern) {
+  const body = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "\u0000")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\u0000/g, ".*");
+  return new RegExp(`^${body}$`).test(file);
+}
+
 export function mutationPlan(gates, changedFiles) {
   const modules = gates.mutation?.modules ?? [];
   const paths = gates.mutation?.paths ?? {};
   const threshold = gates.mutation?.threshold;
+  const exclude = gates.mutation?.exclude ?? [];
   const mutate = [];
   const warnings = [];
   for (const file of changedFiles) {
@@ -37,6 +48,7 @@ export function mutationPlan(gates, changedFiles) {
     });
     if (!moduleName) continue;
     if (!file.endsWith(".ts") || file.endsWith(".spec.ts") || file.endsWith(".test.ts")) continue;
+    if (exclude.some((pattern) => globExcluded(file, pattern))) continue;
     mutate.push(file);
   }
   for (const name of modules) {
@@ -151,6 +163,22 @@ function selfTest() {
   const spec = mutationPlan(gates, ["apps/api/src/modules/auth/auth.service.spec.ts"]);
   if (spec.mutate.length !== 0) {
     console.error("el spec no se muta");
+    process.exit(1);
+  }
+  const repositories = mutationPlan({
+    mutation: {
+      modules: ["employees"],
+      threshold: 80,
+      paths: { employees: "apps/api/src/modules/employees" },
+      exclude: ["**/*.repository.ts", "apps/api/src/modules/tabular-import/**"],
+    },
+  }, [
+    "apps/api/src/modules/employees/employees.repository.ts",
+    "apps/api/src/modules/employees/employees.service.ts",
+    "apps/api/src/modules/tabular-import/tabular-import.service.ts",
+  ]);
+  if (repositories.mutate.length !== 1 || repositories.mutate[0] !== "apps/api/src/modules/employees/employees.service.ts") {
+    console.error("un exclude de quality-gates.json no puede entrar a la mutación");
     process.exit(1);
   }
   const missing = mutationPlan({ mutation: { modules: ["nomina"], threshold: 0, paths: {} } }, []);
@@ -273,6 +301,14 @@ function main() {
   }
   const plan = mutationPlan(gates, diff.files);
   for (const warning of plan.warnings) console.log(`warn ${warning}`);
+  if (process.argv.includes("--has-mutable")) {
+    const run = plan.mutate.length > 0;
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
+    }
+    console.log(`mutable=${run} threshold ${plan.threshold}`);
+    return;
+  }
   if (plan.mutate.length === 0) {
     console.log(`mutation: sin archivos mutables en el diff (base ${diff.base})`);
     return;

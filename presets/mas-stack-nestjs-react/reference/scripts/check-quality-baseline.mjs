@@ -220,6 +220,14 @@ async function main() {
     selfTest();
     return;
   }
+  if (process.env.CI_AFFECTED === "1") {
+    if (process.argv.includes("--update")) {
+      console.error("quality-baseline: un PR afectado no actualiza la baseline");
+      process.exit(1);
+    }
+    console.log("quality-baseline: el ratchet global corre en la suite completa");
+    return;
+  }
   const skipJscpd = skipsJscpd(process.argv);
   const warnings = await warningCounts();
   const knip = knipCount();

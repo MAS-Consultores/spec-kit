@@ -200,6 +200,6 @@ Incluye la base mas-core sin reemplazar los gates existentes. La plantilla de PR
 
 ## Testing automático
 
-Este stack no usa el kit `mas-core/testing`: sus gates viven en el esqueleto de referencia (`reference/.github/workflows/`). Siguen las mismas reglas: Node 26.13.1 (`.nvmrc`), runners `ubuntu-24.04` y Playwright con `screenshot`, `video` y `trace` en `'off'`. Revisa con la skill `mas-testing-config` y `check_testing_config.py --allow-visual-dir apps/web/e2e/visual`.
+Este stack no usa el kit `mas-core/testing`: sus gates viven en el esqueleto de referencia (`reference/.github/workflows/`). Siguen las mismas reglas: Node 26.13.1 (`.nvmrc`), runners `ubuntu-latest` y Playwright con `screenshot`, `video` y `trace` en `'off'`. Revisa con la skill `mas-testing-config` y `check_testing_config.py --allow-visual-dir apps/web/e2e/visual`.
 
 El principio V de mas-core aplica completo. Los mínimos más estrictos de este stack (un e2e por endpoint REST y por herramienta MCP, un spec de Playwright con axe por historia, un unitario por servicio, guard y política CASL, y cero tests saltados) están en "Real Tests and Hard Gates" de la constitución del stack y prevalecen sobre los mínimos generales.

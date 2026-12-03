@@ -3,7 +3,7 @@
 > **Spec Kit MAS:** este kit lo instala `specify init --stack <stack>`. Los archivos de proyecto
 > (`.github/workflows/tests.yml`, `.github/scripts/`, `e2e/`) se escriben en la raíz solo si no existen;
 > la copia completa, con ejemplos, queda en `.specify/testing/`. Reglas fijas del kit: runners
-> `ubuntu-24.04`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
+> `ubuntu-latest`, Node `@@NODE_VERSION@@` y Playwright con `screenshot`, `video` y `trace` en `'off'`.
 > Revisa un proyecto con `python3 .specify/testing/check_testing_config.py` o con la skill
 > `mas-testing-config`. Las secciones de "copiar" siguen valiendo para instalar el kit a mano.
 
@@ -15,7 +15,7 @@ Los tres kits viven en este catálogo:
 |---------|----------|
 | `moodle/` | Moodle 5.x con plugins `local_*` y, si hace falta, una app PHP propia |
 | `laravel-kit-tests/` | Laravel moderno, con o sin frontend |
-| `cakephp2/` | CakePHP 2 (PHP 7.1, MySQL 5.7 sobre `ubuntu-24.04`) |
+| `cakephp2/` | CakePHP 2 (PHP 7.1, MySQL 5.7 sobre `ubuntu-latest`) |
 
 La fuente de `report.py` es `shared/project/.github/scripts/report.py`. El instalador lo copia a `.github/scripts/report.py` de cada proyecto.
 
@@ -82,13 +82,13 @@ El mismo script devuelve error si el runner falló, si falta un JUnit esperado o
 
 | Si el proyecto es… | Kit | Runner | PHP | Base en CI |
 |--------------------|-----|--------|-----|------------|
-| Moodle 5.x, plugins `local_*`, plugin único, o solo plugins más core clonado | `moodle/` | `ubuntu-24.04` | 8.3 (Moodle 3: 7.4) | MySQL 8.4 (Moodle 3: 8.0) |
-| Laravel (API, Breeze, Inertia, Vite) | `laravel/` | `ubuntu-24.04` | 8.3 | MySQL 8.4 en integración y e2e; SQLite en memoria en unitarios |
-| CakePHP 2 que se mantiene | `cakephp2/` | `ubuntu-24.04` | 7.1 | MySQL 5.7 |
+| Moodle 5.x, plugins `local_*`, plugin único, o solo plugins más core clonado | `moodle/` | `ubuntu-latest` | 8.3 (Moodle 3: 7.4) | MySQL 8.4 (Moodle 3: 8.0) |
+| Laravel (API, Breeze, Inertia, Vite) | `laravel/` | `ubuntu-latest` | 8.3 | MySQL 8.4 en integración y e2e; SQLite en memoria en unitarios |
+| CakePHP 2 que se mantiene | `cakephp2/` | `ubuntu-latest` | 7.1 | MySQL 5.7 |
 
 No se mezclan kits en un mismo repositorio. Un proyecto usa un workflow `tests.yml`.
 
-Moodle 5.3 exige MySQL 8.4 o superior (y PHP 8.3 o superior). CakePHP 2 se queda en MySQL 5.7. En `ubuntu-24.04` el service de MySQL 5.7 arranca con `--ulimit nofile=65536:65536`: sin ese límite, mysqld 5.7 hereda un `nofile` casi infinito del runtime de contenedores y se cuelga o se queda sin memoria al arrancar. Esas versiones no se suben “por actualizar” sin probar el proyecto.
+Moodle 5.3 exige MySQL 8.4 o superior (y PHP 8.3 o superior). CakePHP 2 se queda en MySQL 5.7. En `ubuntu-latest` el service de MySQL 5.7 arranca con `--ulimit nofile=65536:65536`: sin ese límite, mysqld 5.7 hereda un `nofile` casi infinito del runtime de contenedores y se cuelga o se queda sin memoria al arrancar. Esas versiones no se suben “por actualizar” sin probar el proyecto.
 
 ---
 

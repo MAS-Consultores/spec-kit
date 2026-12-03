@@ -2,7 +2,7 @@
 # repo de plugin único o Moodle completo, opcionalmente con una app PHP propia junto al core.
 # Lo instala `specify init --stack @@STACK_ID@@` (kit de testing MAS). Guía: .specify/testing/README.md
 #
-# Reglas del kit: runners ubuntu-24.04, Node @@NODE_VERSION@@, Playwright sin screenshots,
+# Reglas del kit: runners ubuntu-latest, Node @@NODE_VERSION@@, Playwright sin screenshots,
 # video ni trace. Revisa la configuración con:
 #   python3 .specify/testing/check_testing_config.py
 #
@@ -63,7 +63,7 @@ jobs:
   # ---------------------------------------------------------------------------
   unitarios:
     name: Unitarios
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -160,7 +160,7 @@ jobs:
   # ---------------------------------------------------------------------------
   integracion:
     name: Integración (PHPUnit + core)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     services:
       mysql:
         image: "@@MYSQL_IMAGE@@"
@@ -319,7 +319,7 @@ jobs:
   # hashFiles() no está disponible en el `if` de un job; el gate se calcula en un step.
   e2e_gate:
     name: ¿Hay Behat / Playwright?
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       behat: ${{ steps.gate.outputs.behat }}
       playwright: ${{ steps.gate.outputs.playwright }}
@@ -344,7 +344,7 @@ jobs:
     name: End to end (Behat)
     needs: [unitarios, integracion, e2e_gate]
     if: needs.e2e_gate.outputs.behat == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     services:
       mysql:
         image: "@@MYSQL_IMAGE@@"
@@ -500,7 +500,7 @@ jobs:
     name: End to end (Playwright)
     needs: [unitarios, integracion, e2e_gate]
     if: needs.e2e_gate.outputs.playwright == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     services:
       mysql:
         image: "@@MYSQL_IMAGE@@"

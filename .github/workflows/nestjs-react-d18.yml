@@ -1,5 +1,12 @@
 name: NestJS React D18 gates
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:
@@ -7,7 +14,7 @@ on:
 
 jobs:
   gates:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,9 +37,17 @@ jobs:
           node scripts/check-oxlint-split.mjs --self-test
           node scripts/harness-telemetry.mjs --self-test
           node scripts/harness-report.mjs --self-test
+          node scripts/harness-collect.mjs --self-test
+          node scripts/lint-stats.mjs --self-test
+          node scripts/lint-pr-summary.mjs --self-test
+          node scripts/run-independent-gates.mjs --self-test
+          node scripts/run-evals.mjs
+          node scripts/gen-page.mjs --self-test
+          node scripts/harness-metrics.mjs --self-test
+          node scripts/merge-week-metrics.mjs --self-test
 
   security-scan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +57,7 @@ jobs:
         run: pipx install semgrep==1.186.0 && semgrep scan --config .semgrep.yml --error --metrics=off
 
   e2e-critical:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -81,7 +96,7 @@ jobs:
           CI: "true"
 
   visual:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     defaults:
       run:
@@ -116,9 +131,43 @@ jobs:
         env:
           CI: "true"
 
+  gate-gaming:
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "26.13.1"
+
+      - name: Gate gaming fixtures
+        if: always()
+        working-directory: presets/mas-stack-nestjs-react/reference
+        run: node scripts/check-gate-gaming.mjs --self-test
+
+  spec-and-deps:
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "26.13.1"
+
+      - name: Traceability and new deps fixtures
+        if: always()
+        working-directory: presets/mas-stack-nestjs-react/reference
+        run: node scripts/check-spec-traceability.mjs --self-test && node scripts/check-new-deps.mjs --self-test
+
   harness-weekly:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

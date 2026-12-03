@@ -10,7 +10,7 @@ Reglas fijas del kit de testing MAS (las instala `specify init --stack <stack>`)
 | Regla | Valor | Dónde se mira |
 |-------|-------|---------------|
 | Node | `26.13.1` exacto (Active LTS "Lithium"); major `26` en rangos | `.nvmrc`, `.node-version`, `engines.node`, `volta.node`, `NODE_VERSION` y `node-version` de los workflows, `FROM node:` |
-| Runner | `ubuntu-24.04` en todos los jobs; nunca `ubuntu-latest` ni `ubuntu-22.04` | `runs-on` de `.github/workflows/*.yml` |
+| Runner | `ubuntu-latest` en todos los jobs; nunca una versión fija como `ubuntu-22.04` | `runs-on` de `.github/workflows/*.yml` |
 | Playwright | `screenshot: 'off'`, `video: 'off'`, `trace: 'off'` | cada `playwright*.config.*` y cualquier `test.use()` |
 | Specs | sin `page.screenshot()` ni `toHaveScreenshot()` | `*.spec.ts` (excepción: carpeta visual aprobada de nestjs, `apps/web/e2e/visual/`) |
 | Capas | unitarios → integración → e2e (e2e solo si hay specs) y regla de cero tests | `.github/workflows/tests.yml` + `.github/scripts/report.py` |
@@ -49,7 +49,7 @@ Sale con 1 si hay algún `ERROR`. Corrige todos los `ERROR`; los `WARN` se revis
 - **Node**: escribe `26.13.1` en `.nvmrc`/`.node-version`; `engines.node` `>=26`; en workflows
   `NODE_VERSION: "26.13.1"` y `node-version: ${{ env.NODE_VERSION }}` (o `node-version-file: .nvmrc`);
   imágenes `node:26-…`. No bajes de major para callar un warning de engines de una dependencia.
-- **Runner**: reemplaza cada `runs-on` por `ubuntu-24.04`. Si un servicio viejo no arranca en 24.04
+- **Runner**: reemplaza cada `runs-on` por `ubuntu-latest`. Si un servicio viejo no arranca en `ubuntu-latest`
   (MySQL 5.7), arregla el servicio (`--ulimit nofile=65536:65536` en `options`), no el runner.
 - **Playwright**: deja los tres valores en `'off'` en `use` y borra overrides en specs. Si un test
   "necesita" una captura, cámbialo por aserciones (`toHaveText`, `toHaveCSS`, `toHaveAttribute`).
@@ -61,7 +61,7 @@ Sale con 1 si hay algún `ERROR`. Corrige todos los `ERROR`; los `WARN` se revis
   con una carpeta inexistente o con SIGPIPE la tubería da falso negativo.
 - **Permisos**: el workflow lleva `permissions: contents: read`.
 - **Acciones viejas** (`WARN actions`): sube al major de la tabla. Están verificados en
-  `ubuntu-24.04` (runtime `node24`). `checkout@v7` no hace checkout de forks en
+  `ubuntu-latest` (runtime `node24`). `checkout@v7` no hace checkout de forks en
   `pull_request_target`/`workflow_run`; si el proyecto usa esos eventos, revísalo antes de subir.
   Un SHA fijado lleva el tag en un comentario (`@<sha> # v7.1.0`).
 - **Moodle 5.3** (`MOODLE_503_STABLE`): PHP 8.3 o superior con `sodium` y `max_input_vars=5000`, y
@@ -118,7 +118,7 @@ y `.specify/testing/GUIA.md`.
 ## No hagas
 
 - No actives screenshots, video ni trace "solo para depurar" en el repo.
-- No uses `ubuntu-latest`: cambia de imagen sin aviso.
+- No fijes una versión de Ubuntu (`ubuntu-22.04`, `ubuntu-24.04`) salvo que un servicio lo exija: `ubuntu-latest` es la política del kit y de `main`.
 - No vuelvas a Node 22 o 20 porque una guía vieja lo diga.
   La excepción es el `grunt` interno de Moodle, que usa el `.nvmrc` del core vía nvm. Las capas del kit siguen en Node 26.
 - No edites `report.py` por proyecto: es del kit (`presets/mas-core/testing/shared/`).

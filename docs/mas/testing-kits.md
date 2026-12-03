@@ -9,7 +9,7 @@ selected stack. The kits live in `presets/mas-core/testing/` and are rendered by
 | Rule | Value | Source of truth |
 | --- | --- | --- |
 | Node.js | `26.13.1` exact, major `26` in ranges | `NODE_VERSION` |
-| GitHub runner | `ubuntu-24.04` for every job | `GITHUB_RUNNER` |
+| GitHub runner | `ubuntu-latest` for every job | `GITHUB_RUNNER` |
 | Playwright | `@playwright/test ^1.65.1`; `screenshot`, `video`, `trace` = `'off'` | `PLAYWRIGHT_VERSION`, `PLAYWRIGHT_ARTIFACTS` |
 | TypeScript (e2e typecheck) | `^7.0.2` | `TYPESCRIPT_VERSION` |
 | Zero tests | a required layer with no tests fails the job | `.github/scripts/report.py` |
@@ -53,7 +53,7 @@ tests). It adds a `### Avisos (no cambian el resultado)` section, and one
 
 Checked on 2026-11-26 against each action's releases, changelog and `action.yml`.
 Every action below runs on `node24` and needs runner 2.327.1 or newer, which hosted
-`ubuntu-24.04` already has. The Node 26.13.1 that `setup-node` installs is the
+`ubuntu-latest` already has. The Node 26.13.1 that `setup-node` installs is the
 project toolchain; it is separate from the runtime the action itself uses.
 
 | Action | Version | Notes |

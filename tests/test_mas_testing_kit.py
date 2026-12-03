@@ -72,9 +72,9 @@ def test_every_stack_has_a_kit_except_nestjs():
         assert (KIT_ROOT / TESTING_KITS[stack_id].kit / "project").is_dir()
 
 
-def test_node_version_is_26_13_1_and_runner_is_ubuntu_24_04():
+def test_node_version_is_26_13_1_and_runner_is_ubuntu_latest():
     assert NODE_VERSION == "26.13.1"
-    assert GITHUB_RUNNER == "ubuntu-24.04"
+    assert GITHUB_RUNNER == "ubuntu-latest"
 
 
 # --- rendering -------------------------------------------------------------
@@ -103,7 +103,7 @@ def test_rendered_kit_follows_mas_rules(stack_id):
     assert workflow["env"]["NODE_VERSION"] == NODE_VERSION
     assert workflow["permissions"] == {"contents": "read"}
     for name, job in workflow["jobs"].items():
-        assert job["runs-on"] == "ubuntu-24.04", name
+        assert job["runs-on"] == "ubuntu-latest", name
         for step in job.get("steps", []):
             uses = step.get("uses", "")
             if uses.startswith("actions/setup-node"):
@@ -129,7 +129,7 @@ def test_rendered_kit_follows_mas_rules(stack_id):
             assert ".screenshot(" not in text and "toHaveScreenshot(" not in text, rel
 
 
-def test_cakephp2_runs_mysql_57_on_ubuntu_24_04_with_ulimit():
+def test_cakephp2_runs_mysql_57_on_ubuntu_latest_with_ulimit():
     rendered = render_kit(get_mas_stack("cakephp2-mysql"), testing_kit_for("cakephp2-mysql"))
     workflow = rendered.project[".github/workflows/tests.yml"].decode()
     assert 'image: "mysql:5.7"' in workflow
@@ -254,7 +254,7 @@ def _write(root: Path, rel: str, text: str) -> None:
 
 def test_checker_flags_old_kit_settings(tmp_path):
     _write(tmp_path, ".nvmrc", "22\n")
-    _write(tmp_path, ".github/workflows/tests.yml", "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v6\n        with:\n          node-version: 20\n")
+    _write(tmp_path, ".github/workflows/tests.yml", "jobs:\n  a:\n    runs-on: ubuntu-22.04\n    steps:\n      - uses: actions/setup-node@v6\n        with:\n          node-version: 20\n")
     _write(tmp_path, "e2e/package.json", '{"engines": {"node": ">=18 <21"}}')
     _write(
         tmp_path,
@@ -267,7 +267,7 @@ def test_checker_flags_old_kit_settings(tmp_path):
     errors = " | ".join(f["message"] for f in _findings(proc, "ERROR"))
 
     assert proc.returncode == 1
-    assert "ubuntu-latest" in errors
+    assert "ubuntu-22.04" in errors
     assert "'22'" in errors
     assert "node-version '20'" in errors
     assert "no acepta Node 26" in errors
@@ -281,7 +281,7 @@ def test_checker_accepts_compliant_project_and_allowed_visual_dir(tmp_path):
     _write(tmp_path, ".nvmrc", "26.13.1\n")
     _write(tmp_path, "package.json", '{"engines": {"node": ">=26"}}')
     _write(tmp_path, "apps/web/package.json", "{}")
-    _write(tmp_path, ".github/workflows/ci.yml", "jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: npx playwright test\n")
+    _write(tmp_path, ".github/workflows/ci.yml", "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx playwright test\n")
     _write(tmp_path, "apps/web/playwright.config.ts", "use: { screenshot: 'off', video: 'off', trace: 'off' }\n")
     _write(tmp_path, "apps/web/e2e/visual/home.spec.ts", "await expect(page).toHaveScreenshot();\n")
 
@@ -449,7 +449,7 @@ def test_playwright_junit_reporter_includes_retries():
     assert re.search(r"\['junit', \{[^}]*includeRetries: true", config)
 
 
-def test_ci_templates_and_nestjs_workflows_use_ubuntu_24_04():
+def test_ci_templates_and_nestjs_workflows_use_ubuntu_latest():
     paths = [
         *(REPO / "presets/mas-core/templates/ci").glob("*.yml"),
         *(REPO / "presets/mas-stack-nestjs-react/reference/.github/workflows").glob("*.yml"),
@@ -457,17 +457,16 @@ def test_ci_templates_and_nestjs_workflows_use_ubuntu_24_04():
     assert paths
     for path in paths:
         text = path.read_text(encoding="utf-8")
-        assert "ubuntu-latest" not in text, path
         for value in re.findall(r"runs-on:\s*(\S+)", text):
-            assert value == "ubuntu-24.04", path
+            assert value == "ubuntu-latest", path
 
 
-def test_repo_workflows_pin_ubuntu_24_04():
-    """Los workflows propios del Spec Kit (salvo los .lock.yml que genera gh-aw) usan ubuntu-24.04."""
+def test_repo_workflows_use_ubuntu_latest_without_version_pins():
+    """Los workflows propios del Spec Kit (salvo los .lock.yml que genera gh-aw) no fijan una versión de Ubuntu."""
     paths = [p for p in (REPO / ".github/workflows").glob("*.yml") if not p.name.endswith(".lock.yml")]
     assert paths
     for path in paths:
-        assert "ubuntu-latest" not in path.read_text(encoding="utf-8"), path.name
+        assert not re.search(r"ubuntu-\d{2}\.\d{2}", path.read_text(encoding="utf-8")), path.name
 
 
 def test_kit_workflows_use_latest_verified_action_majors():
@@ -506,7 +505,7 @@ def test_checker_warns_on_old_action_majors(tmp_path):
     _write(
         tmp_path,
         ".github/workflows/ci.yml",
-        "jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n"
+        "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
         "      - uses: actions/checkout@v4\n"
         "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n"
         "      - uses: actions/cache@v6\n",
@@ -645,7 +644,7 @@ def test_gitignore_with_all_lines_is_untouched(tmp_path):
 
 
 def test_checker_warns_on_missing_gitignore_lines(tmp_path):
-    _write(tmp_path, ".github/workflows/tests.yml", "jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: git clone moodle $GITHUB_WORKSPACE/moodle-core && phpunit --log-junit reports/x.xml\n")
+    _write(tmp_path, ".github/workflows/tests.yml", "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: git clone moodle $GITHUB_WORKSPACE/moodle-core && phpunit --log-junit reports/x.xml\n")
     _write(tmp_path, ".gitignore", "/reports/\n")
 
     warns = [f["message"] for f in _findings(_run_checker(tmp_path), "WARN") if f["check"] == "gitignore"]

@@ -420,7 +420,12 @@ SKILL_DESCRIPTIONS = {
 # MAS Stack Helper Functions
 # ---------------------------------------------------------------------------
 
-def install_mas_stack_presets(project_path: Path, mas_stack: MasStack) -> None:
+def install_mas_stack_presets(
+    project_path: Path,
+    mas_stack: MasStack,
+    *,
+    previous_stack: str | None = None,
+) -> None:
     """Install bundled MAS core and stack presets for stack-aware init."""
     from .presets import PresetManager
 
@@ -452,7 +457,7 @@ def install_mas_stack_presets(project_path: Path, mas_stack: MasStack) -> None:
     from .mas_testing import install_testing_kit
 
     install_conventional_commit_assets(project_path)
-    install_hygiene_assets(project_path, mas_stack)
+    install_hygiene_assets(project_path, mas_stack, previous_stack=previous_stack)
     install_testing_kit(project_path, mas_stack)
 
 

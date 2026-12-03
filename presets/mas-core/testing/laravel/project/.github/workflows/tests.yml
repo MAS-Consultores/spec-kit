@@ -1,7 +1,7 @@
 # Pipeline de tests para Laravel (+ React/Inertia opcional), stack @@STACK_ID@@.
 # Lo instala `specify init --stack @@STACK_ID@@` (kit de testing MAS). Guía: .specify/testing/README.md
 #
-# Reglas del kit: runners ubuntu-24.04, Node @@NODE_VERSION@@, Playwright sin screenshots,
+# Reglas del kit: runners ubuntu-latest, Node @@NODE_VERSION@@, Playwright sin screenshots,
 # video ni trace. Revisa la configuración con:
 #   python3 .specify/testing/check_testing_config.py
 #
@@ -64,7 +64,7 @@ jobs:
   # ---------------------------------------------------------------------------
   unitarios:
     name: Unitarios
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       DB_CONNECTION: sqlite
       DB_DATABASE: ":memory:"
@@ -139,7 +139,7 @@ jobs:
   # ---------------------------------------------------------------------------
   integracion:
     name: Integración
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     services:
       mysql:
         image: "@@MYSQL_IMAGE@@"
@@ -226,7 +226,7 @@ jobs:
   # ---------------------------------------------------------------------------
   e2e_gate:
     name: ¿Hay Playwright?
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       playwright: ${{ steps.gate.outputs.playwright }}
     steps:
@@ -250,7 +250,7 @@ jobs:
     name: End to end (Playwright)
     needs: [unitarios, integracion, e2e_gate]
     if: needs.e2e_gate.outputs.playwright == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # El navegador necesita sesión y caché persistentes entre requests: con el driver
     # `array` (el del bloque env global) el login no sobrevive al redirect y da 419/401.
     env:
