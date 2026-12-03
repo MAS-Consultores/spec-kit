@@ -168,6 +168,8 @@ artifacts:
 | `.specify/memory/security-guidelines.md` | Stack-specific security guidance copied from the selected preset |
 | `.specify/memory/stack-context.md` | Expanded constraints, anti-patterns, expected artifacts, and validation notes |
 | `.specify/init-options.json` | Existing init state extended with `stack` metadata |
+| `.specify/testing/` | Rendered testing kit, examples, checker, and `kit.json` (see [testing-kits.md](testing-kits.md)) |
+| `.github/workflows/tests.yml`, `.github/scripts/`, `e2e/` | Testing kit project files, written only when missing and when the integration is not `none` |
 
 The stack metadata in `.specify/init-options.json` should be machine-readable.
 A recommended shape is:

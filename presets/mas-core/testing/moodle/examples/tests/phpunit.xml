@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suite UNITARIA aislada del proyecto (no arranca Moodle, no toca la BD).
+  Solo incluye tests/unit. tests/integration se ejecuta con el PHPUnit de Moodle (job integración).
+
+  Ejecutar en local desde la raíz del repo:
+    vendor/bin/phpunit -c tests/phpunit.xml
+-->
+<!-- Sin xsi:noNamespaceSchemaLocation: el mismo XML vale para PHPUnit 9.6 (Moodle 3) y 12 (Moodle 5.3). -->
+<phpunit bootstrap="bootstrap.php"
+         colors="true"
+         cacheResult="false"
+         failOnWarning="false"
+         beStrictAboutTestsThatDoNotTestAnything="false">
+    <testsuites>
+        <testsuite name="unit">
+            <directory suffix="_test.php">unit</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

@@ -189,7 +189,7 @@ class TestDependencyAuditWorkflow:
         setup_python = _step("checks", "Set up Python")
 
         assert job["if"] == "${{ github.event_name != 'schedule' }}"
-        assert job["runs-on"] == "ubuntu-latest"
+        assert job["runs-on"] == "ubuntu-24.04"
         assert "strategy" not in job
         assert setup_python["with"]["python-version"] == "3.14"
         assert sync_check["env"]["DEPENDENCY_DIFF_BASE"] == (
@@ -249,7 +249,7 @@ class TestDependencyAuditWorkflow:
         )
 
         assert job["if"] == "${{ github.event_name == 'schedule' }}"
-        assert matrix["os"] == ["ubuntu-latest", "windows-latest"]
+        assert matrix["os"] == ["ubuntu-24.04", "windows-latest"]
         assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
         assert job["runs-on"] == "${{ matrix.os }}"
         assert WORKFLOW_COMPILE_SCHEDULED_TEST_EXTRA_DEPS in scheduled_compile["run"]

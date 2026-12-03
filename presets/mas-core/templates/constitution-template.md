@@ -246,7 +246,7 @@ This document defines cross-stack security expectations aligned with OWASP ASVS 
 - Integrations, jobs, and high-volume read or write paths MUST be designed for
   bounded resource usage, graceful degradation, and predictable recovery.
 
-### V. Unit Testing
+### V. Unit Testing and Test Strategy
 
 - Every code modification MUST include unit tests for the changed behavior, or
   document an explicit, reviewed exception when unit coverage is not technically
@@ -260,6 +260,80 @@ This document defines cross-stack security expectations aligned with OWASP ASVS 
   meaningful assertions without a documented replacement.
 - Plans and tasks MUST identify the unit test files, suites, or cases required
   for each implementation area before coding starts.
+
+#### Acceptance coverage and test strategy
+
+- Every functional requirement and acceptance criterion in the spec MUST map to
+  at least one automated test in some layer (unit, integration, or end-to-end).
+  The plan records that mapping and `tasks.md` has a task for each test.
+- The plan MUST state the test strategy: which layer covers each area, using
+  the layers of the stack's testing kit (section "Testing automático" in
+  `.specify/memory/stack.md`).
+- Business rules SHOULD be testable without starting the framework, the
+  database, or a browser, so they run in the unit layer.
+- Integration tests SHOULD use real dependencies (database, framework) in
+  isolated, disposable environments.
+- End-to-end tests MUST be limited to critical business flows and permission
+  paths, unless the stack constitution sets a stricter minimum.
+- Tests MUST be written before or together with the implementation. A bug fix
+  starts with a test that reproduces the bug, in the lowest layer that can
+  reproduce it.
+- Permission and data-visibility rules (who can see or change what, by role,
+  capability, owner, or context) MUST have explicit tests for the allowed path
+  and for the denied path.
+- Calculations with grading, financial, or contractual impact MUST have
+  edge-case tests: rounding, period boundaries, time zones, and empty and
+  maximum values.
+- A change to a public API, web service, or integration contract SHOULD have a
+  contract test that fails when the request or response shape changes in an
+  incompatible way.
+
+#### Test quality
+
+- Tests MUST be fast, independent, repeatable, and self-verifying. They MUST
+  NOT depend on execution order, on state left by another test, on the real
+  clock, or on network services outside the test environment, and they MUST
+  NOT need someone to inspect the output by hand.
+- Tests MUST exercise real production code. A tautological test that only
+  checks helpers defined in the test file, or only checks its own mocks, does
+  not count as coverage.
+- Test data MUST be synthetic and created by the test itself or by versioned
+  fixtures, seeds, or data generators. Real customer, student, or user data MUST
+  NOT appear in fixtures, seeds, tests, or agent prompts.
+- A flaky test (fails intermittently or passes only on retry) MUST be fixed, or
+  removed with a replacement and a follow-up task. It MUST NOT be ignored,
+  skipped without a reason, or hidden behind more retries.
+- A coverage percentage MUST NOT be a goal by itself. The measure is the
+  acceptance mapping above and meaningful assertions.
+- Tests MUST NOT produce screenshots, video, traces, or visual snapshots
+  (Playwright `screenshot`, `video`, and `trace` set to `'off'`), except an
+  explicit opt-in that the stack constitution defines.
+
+#### CI gates and Definition of Done
+
+- CI MUST run every test layer that the stack's testing kit defines. A
+  required layer with zero tests fails, so CI stays red until real tests
+  exist.
+- A gate MUST NOT turn green by skipping, deleting, or weakening tests,
+  assertions, or CI steps. A skipped or incomplete test states its reason in
+  the test and does not count toward an acceptance criterion. A stack may
+  require zero skipped tests.
+- The testing kit's report (`.github/scripts/report.py`) warns, without
+  changing the job result, about skipped tests with no visible reason and about
+  tests that Playwright marks flaky (passed only on retry). In GitHub Actions
+  each warning is also a `::warning::` annotation. These warnings MUST be
+  resolved before the pull request is done. A required layer with zero tests
+  still fails.
+- AI agents MUST NOT disable, skip, or weaken tests, assertions, or gates to
+  make a change pass, and MUST NOT add test dependencies that the plan does not
+  justify.
+- A task or pull request is done only when:
+  - each acceptance criterion it touches has a passing automated test;
+  - new and existing tests pass in CI, including the permission tests;
+  - it adds no skipped test without a reason and no known flaky test;
+  - static analysis and the hygiene checks from principle XII pass;
+  - the pull request section **Cómo se validó** lists the test commands or CI
+    jobs that ran.
 
 ### VI. Administrative Usability
 
@@ -477,8 +551,10 @@ active projects.
 
 Versioning follows semantic intent: MAJOR for incompatible governance changes,
 MINOR for new principles or materially expanded obligations, and PATCH for
-clarifications that do not alter enforcement. Principles XII and XIII are a
-MINOR bump from the previous template baseline (1.1.0 to 1.2.0). Maintainers
-edit this template directly; do not amend it by running `/speckit.constitution`.
+clarifications that do not alter enforcement. Principles XII and XIII were a
+MINOR bump (1.1.0 to 1.2.0). The expanded principle V (acceptance coverage,
+test quality, CI gates, and Definition of Done) is a MINOR bump from 1.2.0 to
+1.3.0. Maintainers edit this template directly; do not amend it by running
+`/speckit.constitution`.
 
-**Version**: 1.2.0 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
+**Version**: 1.3.0 | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]

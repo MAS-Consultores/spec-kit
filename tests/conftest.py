@@ -243,7 +243,26 @@ MAS_INIT_EXTRA_FILES = [
     ".specify/presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md",
     ".specify/templates/ci/conventional-commits.yml",
     ".specify/templates/githooks/commit-msg",
+    ".specify/presets/mas-core/skills/mas-testing-config/SKILL.md",
 ]
+
+
+def _mas_testing_kit_files(stack_id: str = UPSTREAM_INIT_STACK) -> list[str]:
+    """Files the testing kit adds for ``stack_id``: root project files and ``.specify/testing``."""
+    from specify_cli.mas import get_mas_stack
+    from specify_cli.mas_testing import INSTALLED_DIR, KIT_MANIFEST, render_kit, testing_kit_for
+
+    stack = get_mas_stack(stack_id)
+    rendered = render_kit(stack, testing_kit_for(stack_id))
+    installed = INSTALLED_DIR.as_posix()
+    return [
+        *rendered.project,
+        *(f"{installed}/{rel}" for rel in rendered.reference),
+        f"{installed}/{KIT_MANIFEST}",
+    ]
+
+
+MAS_INIT_EXTRA_FILES.extend(_mas_testing_kit_files())
 
 
 def mas_init_extra_files(script: str) -> list[str]:

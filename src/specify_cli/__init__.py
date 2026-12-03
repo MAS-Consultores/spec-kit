@@ -449,9 +449,11 @@ def install_mas_stack_presets(project_path: Path, mas_stack: MasStack) -> None:
             shutil.copytree(reference, dest)
 
     from .mas import install_conventional_commit_assets, install_hygiene_assets
+    from .mas_testing import install_testing_kit
 
     install_conventional_commit_assets(project_path)
     install_hygiene_assets(project_path, mas_stack)
+    install_testing_kit(project_path, mas_stack)
 
 
 def ensure_constitution_from_template(project_path: Path, tracker: StepTracker | None = None) -> None:

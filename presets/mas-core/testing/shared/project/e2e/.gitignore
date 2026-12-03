@@ -1,0 +1,9 @@
+node_modules/
+playwright-report/
+test-results/
+storageState*.json
+.env
+# Política MAS: Playwright no guarda screenshots, video ni trace.
+*.png
+*.webm
+*.zip

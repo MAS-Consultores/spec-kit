@@ -346,7 +346,7 @@ def test_pytest_matrix_limits_python_311_to_linux_unless_manually_dispatched(eve
     job = workflow["jobs"]["pytest"]
     matrix = job["strategy"]["matrix"]
     assert set(matrix) == {"os", "python-version", "exclude"}
-    assert matrix["os"] == ["ubuntu-latest", "windows-latest", "macos-latest"]
+    assert matrix["os"] == ["ubuntu-24.04", "windows-latest", "macos-latest"]
     expression = re.fullmatch(
         r"\$\{\{ fromJSON\(\(github\.event_name == 'schedule' \|\| "
         r"github\.event_name == 'workflow_dispatch'\) "
@@ -387,13 +387,13 @@ def test_pytest_matrix_limits_python_311_to_linux_unless_manually_dispatched(eve
     )
     expected = {
         (os_name, version)
-        for os_name in ["ubuntu-latest", "windows-latest", "macos-latest"]
+        for os_name in ["ubuntu-24.04", "windows-latest", "macos-latest"]
         for version in expected_versions
-        if event_name == "workflow_dispatch" or version != "3.11" or os_name == "ubuntu-latest"
+        if event_name == "workflow_dispatch" or version != "3.11" or os_name == "ubuntu-24.04"
     }
     assert set(combinations) == expected
     assert len(combinations) == {"workflow_dispatch": 15, "schedule": 13}.get(event_name, 7)
-    assert ("ubuntu-latest", "3.11") in combinations
+    assert ("ubuntu-24.04", "3.11") in combinations
     for os_name in ["windows-latest", "macos-latest"]:
         assert ((os_name, "3.11") in combinations) == (event_name == "workflow_dispatch")
     assert job["runs-on"] == "${{ matrix.os }}"

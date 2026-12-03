@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Referencia: en phpunit.xml (o phpunit.xml.dist) tienen que existir
+  estos testsuites para que los jobs unitarios / integración filtren bien.
+
+  tests/Unit     → sin HTTP ni DB real
+  tests/Feature  → HTTP, Inertia::assert, RefreshDatabase
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" bootstrap="vendor/autoload.php" colors="true">
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

@@ -197,3 +197,9 @@ The following structure MUST be present for a valid `nestjs-react` project:
 ## Higiene y código limpio
 
 Incluye la base mas-core sin reemplazar los gates existentes. La plantilla de PR, el denylist de basura y CODEOWNERS de auth, throttle, casl y uploads se agregan al reference. El título del PR no usa la exención `Merge `. El presupuesto de líneas del PR excluye lockfile, openapi, snapshots y código generado.
+
+## Testing automático
+
+Este stack no usa el kit `mas-core/testing`: sus gates viven en el esqueleto de referencia (`reference/.github/workflows/`). Siguen las mismas reglas: Node 26.13.1 (`.nvmrc`), runners `ubuntu-24.04` y Playwright con `screenshot`, `video` y `trace` en `'off'`. Revisa con la skill `mas-testing-config` y `check_testing_config.py --allow-visual-dir apps/web/e2e/visual`.
+
+El principio V de mas-core aplica completo. Los mínimos más estrictos de este stack (un e2e por endpoint REST y por herramienta MCP, un spec de Playwright con axe por historia, un unitario por servicio, guard y política CASL, y cero tests saltados) están en "Real Tests and Hard Gates" de la constitución del stack y prevalecen sobre los mínimos generales.

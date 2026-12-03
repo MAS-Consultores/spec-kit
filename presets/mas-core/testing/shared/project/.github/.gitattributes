@@ -1,0 +1,4 @@
+# Los scripts de CI corren en Linux (ubuntu-24.04): LF aunque el checkout sea en Windows.
+# Está en .github/ para no tocar el .gitattributes de la raíz del proyecto.
+* text=auto eol=lf
+*.sh text eol=lf

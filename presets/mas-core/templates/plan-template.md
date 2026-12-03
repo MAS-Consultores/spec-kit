@@ -44,9 +44,21 @@
 
 [Gates determined based on `.specify/memory/constitution.md`]
 
+## Test Strategy
+
+*Required by Constitution principle V. Use the layers in `.specify/memory/stack.md` (section "Testing automático"). Every acceptance criterion needs at least one row.*
+
+| Requirement / acceptance criterion | Layer (unit / integration / e2e) | Test file or case | Denied path and edge cases |
+| --- | --- | --- | --- |
+| [FR-001 / US1 scenario 1] | [unit] | [path or test name] | [role without permission, empty, limits] |
+
+- **Test data**: [Fixtures, seeds, or generators; synthetic only, no real user data]
+- **Layers that run in CI**: [Jobs from `.github/workflows/tests.yml` or the stack's gates]
+- **Regression tests**: [Bug reproduced first, or N/A]
+
 ## Failure Modes & Error Handling
 
-*Map feature-level handling per Constitution section VI. Start from `spec.md` Edge Cases; fill gaps or mark N/A.*
+*Map feature-level handling per Constitution section VII. Start from `spec.md` Edge Cases; fill gaps or mark N/A.*
 
 - **Empty states**: [Non-fatal behavior and user message when no data or results]
 - **Validation errors**: [Behavior, user message, and recovery path]
@@ -77,7 +89,7 @@
 
 ## Native Capability Reuse Review
 
-*Required before proposing custom tables, services, workflows, or integrations. See Constitution section VII and `.specify/memory/stack-context.md`.*
+*Required before proposing custom tables, services, workflows, or integrations. See Constitution section VIII and `.specify/memory/stack-context.md`.*
 
 - **Native APIs/modules/tables reviewed**: [Core platform capabilities, APIs, tables, events, or extension points evaluated]
 - **Existing capability reused**: [Native mechanism to use, or N/A with reason]

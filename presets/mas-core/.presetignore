@@ -1,0 +1,3 @@
+# El kit de testing se instala renderizado en .specify/testing/ (src/specify_cli/mas_testing.py).
+testing/
+__pycache__/

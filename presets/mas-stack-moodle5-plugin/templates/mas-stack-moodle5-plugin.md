@@ -50,3 +50,15 @@ commit from the merge base to HEAD with `.specify/scripts/bash/check-commit-msg.
 ## Higiene y código limpio
 
 Incluye la base mas-core. `moodle-plugin-ci` aplica al plugin. PHPMD y jscpd bloquean hallazgos nuevos contra `.specify/clean-baseline.txt`. `thirdpartylibs.xml` es obligatorio si hay vendor. Cada página nueva lleva `require_login()`, `require_capability()` y `sesskey` en acciones.
+
+## Testing automático
+
+`specify init --stack moodle5-plugin` instala el kit de `mas-core/testing`: `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` (solo los archivos que no existían). La copia completa, los ejemplos y `kit.json` quedan en `.specify/testing/`. Capas: unitarios sin Moodle → PHPUnit y Behat de Moodle (`moodle-plugin-ci`, MOODLE_503_STABLE, PHP 8.3, MySQL 8.4) → Playwright contra `php -S`. Un repo con `version.php` y `$plugin->component` en la raíz se monta solo en su carpeta del core (`MOODLE_LAYOUT=plugin`). Reglas: Node 26.13.1, runners `ubuntu-24.04`, Playwright sin screenshots, video ni trace, y cero tests en una capa obligatoria = rojo. Revisa con `python3 .specify/testing/check_testing_config.py` o la skill `mas-testing-config`.
+
+Reglas de tests del principio V para este stack:
+
+- Cada criterio de aceptación tiene al menos un test. La lógica pura (cálculos, validaciones, transformaciones) va en unitarios sin Moodle (clases puras del plugin, con su `tests/phpunit.xml` si se quieren correr sin el core). Lo que usa la API, la base de datos o las capabilities de Moodle va en PHPUnit con `advanced_testcase` (`resetAfterTest()`). Los flujos de usuario críticos van en Behat; Playwright queda para flujos de punta a punta que Behat no cubre.
+- Los datos de prueba se crean con los generadores de Moodle (`$this->getDataGenerator()`, generadores del plugin en `tests/generator/`) o con los pasos `the following "..." exist` de Behat. No se usan usuarios, cursos ni correos reales, ni se depende de IDs fijos.
+- Cada `require_capability()`, `require_login()` o regla de visibilidad nueva tiene un test con un rol permitido y otro sin permiso. Las funciones externas (web services) nuevas tienen un test que valida parámetros y estructura de retorno.
+- Cálculos de calificaciones, fechas o plazos se prueban con casos límite: redondeo, cambio de período y zona horaria del usuario.
+- `markTestSkipped()` o un escenario Behat sin pasos llevan el motivo y no cuentan como cobertura. Un test que pasa solo con el reintento de Playwright es inestable: se corrige o se reemplaza.

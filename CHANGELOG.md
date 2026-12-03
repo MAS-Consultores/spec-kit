@@ -2,6 +2,32 @@
 
 <!-- insert new changelog below this comment -->
 
+## [Unreleased]
+
+Kits de testing automático por stack en `presets/mas-core/testing/`, basados en los kits de Moodle 5, Laravel y CakePHP 2. `specify init --stack` los renderiza, copia todo a `.specify/testing/` y escribe en la raíz `.github/workflows/tests.yml`, `.github/scripts/` y `e2e/` solo si no existen. Todos usan Node 26.13.1, runners `ubuntu-24.04` y Playwright 1.65 con `screenshot`, `video` y `trace` en `'off'`. Nuevos: el revisor `check_testing_config.py`, la skill `mas-testing-config` y `python -m specify_cli.mas_testing render`. Correcciones sobre los kits originales: caché de npm sin lockfile, falsos "sin tests" por `pipefail`, repos de un solo plugin Moodle, Behat de proyecto atado a Moodle 5.0, pasos que no propagaban el código de salida, sesión `array` en el e2e de Laravel, `DB_PORT` ignorado en CakePHP y el parser de texto de PHPUnit en `report.py`. Las plantillas de CI de mas-core y los workflows del esqueleto nestjs-react pasan de `ubuntu-latest` a `ubuntu-24.04`.
+
+Los stacks `moodle5-portal` y `moodle5-plugin` pasan a Moodle 5.3 (`MOODLE_503_STABLE`): PHP 8.3, MySQL 8.4, PHPUnit `^12` y `moodle-plugin-ci ^4.5.12`. El e2e de todos los kits usa TypeScript `^7.0.2`. Las acciones de los kits suben a `checkout@v7`, `setup-node@v7`, `cache@v6`, `upload-artifact@v7` y `setup-chromedriver@v3`. Las de nestjs-react suben a `setup-node` v7.1.0 y `cache` v6.1.0 por SHA. El revisor avisa cuando un workflow usa un major anterior.
+
+Los workflows del propio repo, salvo los `*.lock.yml` que genera gh-aw, pasan a `ubuntu-24.04`.
+
+El kit agrega al `.gitignore` de la raíz `/reports/` (todos los kits) y `/moodle-core/` (stacks Moodle). Si el archivo existe, solo agrega las líneas que faltan, sin duplicarlas y con sus mismos saltos de línea; si no existe, lo crea. `kit.json` registra `gitignore` y `gitignore_added`, y el revisor avisa cuando falta alguna de esas líneas.
+
+La plantilla de constitución pasa a 1.3.0. El principio V suma estrategia de tests y cobertura de criterios de aceptación (cada criterio con al menos un test, en la capa que elige el plan), calidad de tests (independientes y repetibles, datos sintéticos, política de tests inestables, sin capturas, la cobertura no es un objetivo en sí), gates de CI (sin verde por saltar tests) y una Definition of Done. El plan tiene una sección `Test Strategy` y en `tasks-template.md` las tareas de test pasan de opcionales a obligatorias. Cada stack agrega en "Testing automático" las reglas concretas: generadores de Moodle y tests de capabilities, factories y Policies en Laravel, fixtures y `Auth->allow()` en CakePHP 2. nestjs-react remite a sus mínimos de "Real Tests and Hard Gates".
+
+`report.py` avisa, sin cambiar el exit code, de los tests saltados sin motivo y de los que Playwright marca como inestables: una sección de avisos en el resumen y una anotación `::warning::` en GitHub Actions. El motivo se toma del JUnit, de las anotaciones `skip`/`fixme` de Playwright o de la salida de PHPUnit pasada con `--log`, porque el JUnit de PHPUnit no lo trae. El `playwright.config.ts` del kit activa `includeRetries` en el reporter JUnit para que los flaky queden marcados. La regla de cero tests sigue en rojo.
+
+Correcciones:
+
+- `plan-template.md` citaba las secciones VI y VII de la constitución para el manejo de errores y la reutilización nativa; ahora cita VII y VIII, que son las correctas.
+- El layout de plugin único usa `plugin-ci-install.sh`. Ese script instala Moodle fuera del checkout (antes `--plugin .` copiaba el core dentro de sí mismo), quita `NODE_VERSION` para que `grunt` use el Node del `.nvmrc` de Moodle y corre PHPUnit y Behat con JUnit válido.
+- Las clases de test del ejemplo de plugin cumplen la regla de PHPUnit 10+ (namespace del componente y el mismo nombre que el archivo).
+- El spec de ejemplo de Moodle ya no choca con el modo estricto de Playwright en Moodle 5.3 y ya no usa `/my/courses.php`, que no existe en Moodle 3.11.
+- El proyecto `setup` de Playwright usa el mismo user agent que `chromium`, porque CakePHP 2 ata la sesión al user agent.
+- Los jobs de nestjs-react con pnpm habilitan Corepack, que Node 25 y posteriores ya no incluyen.
+- `write-config.sh --behat` usa la URL pedida como `behat_wwwroot` y deja `wwwroot` en `MOODLE_NON_BEHAT_WWWROOT` (default `http://localhost`), porque Moodle aborta si son iguales.
+- Los kits pasan shellcheck sin avisos: `has-e2e.sh` de CakePHP 2 pierde un bucle de un solo elemento (SC2043) y el workflow de Moodle usa `cmd || STATUS=1` en vez de revisar `$?` (SC2181).
+- El revisor ignora `app/Vendor/`, las dependencias de Composer en CakePHP 2. Antes revisaba los workflows de esos paquetes.
+
 ## [1.4.4+mas.4] - 2026-11-26
 
 Parche de la higiene de v1.4.4-mas.3. `check-debug-leftovers` ya no marca el propio script, Markdown ni `.specify/`, y acepta `debug_leftovers_exclude`. `specify init` no agrega `.specify/` al `.gitignore` de la raíz. `specify preset update` conserva la prioridad instalada si no se pasa `--priority`. El presupuesto de líneas ignora las copias de la plantilla de PR y de los workflows `commits`, `pr-hygiene` y `security` que viven en `.github/`.

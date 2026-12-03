@@ -1,0 +1,360 @@
+# Pipeline de tests para Laravel (+ React/Inertia opcional), stack @@STACK_ID@@.
+# Lo instala `specify init --stack @@STACK_ID@@` (kit de testing MAS). Guía: .specify/testing/README.md
+#
+# Reglas del kit: runners ubuntu-24.04, Node @@NODE_VERSION@@, Playwright sin screenshots,
+# video ni trace. Revisa la configuración con:
+#   python3 .specify/testing/check_testing_config.py
+#
+# Capas:
+#   unitarios   → tests/Unit (SQLite memoria) + Vitest si hay vitest.config.*
+#   integracion → tests/Feature + MySQL + migrate (+ build Vite)
+#   e2e         → Playwright contra `php artisan serve` si hay e2e/ o tests/e2e/
+#
+# Ajusta el bloque `env` y las ramas de `on.push`.
+name: Tests Laravel
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+      - develop
+      - testing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPOSER_PROCESS_TIMEOUT: 0
+  COMPOSER_NO_INTERACTION: 1
+  COMPOSER_NO_AUDIT: 1
+  PHP_VERSION: "@@PHP_VERSION@@"
+  NODE_VERSION: "@@NODE_VERSION@@"
+  APP_NAME: Laravel
+  APP_ENV: testing
+  APP_KEY: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  APP_DEBUG: "true"
+  APP_URL: "http://127.0.0.1:8000"
+  CACHE_STORE: array
+  SESSION_DRIVER: array
+  QUEUE_CONNECTION: sync
+  MAIL_MAILER: array
+  VITE_APP_NAME: Laravel
+  # MySQL de CI (integración + e2e)
+  DB_CONNECTION: mysql
+  DB_HOST: 127.0.0.1
+  DB_PORT: 3306
+  DB_DATABASE: laravel_testing
+  DB_USERNAME: root
+  DB_PASSWORD: ""
+  DB_COLLATION: utf8mb4_unicode_ci
+  # Playwright
+  PORTAL_BASE_URL: http://127.0.0.1:8000
+  PORTAL_LOGIN_PATH: /login
+  PORTAL_TEST_EMAIL: pw_user@example.test
+  PORTAL_TEST_PASSWORD: Playwright123!
+
+jobs:
+  # ---------------------------------------------------------------------------
+  unitarios:
+    name: Unitarios
+    runs-on: ubuntu-24.04
+    env:
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, xml, ctype, iconv, pdo_sqlite, sqlite3, bcmath
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - uses: actions/cache@v6
+        if: hashFiles('composer.lock') != ''
+        with:
+          path: vendor
+          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
+
+      - run: composer install --no-ansi --no-interaction --no-progress --prefer-dist
+      - name: Dependencias JS
+        if: hashFiles('package.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: PHP Unit
+        run: |
+          chmod +x .github/scripts/*.sh
+          mkdir -p reports
+          set +e
+          php artisan test --testsuite=Unit --log-junit reports/php-unit.xml
+          echo "PHP_STATUS=$?" >> "$GITHUB_ENV"
+
+      - name: JS Unit (Vitest)
+        run: |
+          set +e
+          if [ -f vitest.config.ts ] || [ -f vitest.config.js ] || [ -f vitest.config.mts ]; then
+            npx vitest run --reporter=junit --outputFile=reports/js-unit.xml
+            echo "JS_STATUS=$?" >> "$GITHUB_ENV"
+          else
+            echo "JS_STATUS=0" >> "$GITHUB_ENV"
+            echo "SIN_VITEST=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          STATUS=0
+          if [ "${PHP_STATUS:-1}" != "0" ] || [ "${JS_STATUS:-1}" != "0" ]; then
+            STATUS=1
+          fi
+          EXTRA=""
+          if [ "${SIN_VITEST:-}" = "1" ]; then
+            EXTRA="No hay vitest.config.* — Vitest es opcional; los unitarios PHP son obligatorios."
+          fi
+          ARGS=(--junit reports/php-unit.xml)
+          [ "${SIN_VITEST:-}" = "1" ] || ARGS+=(--junit reports/js-unit.xml)
+          python3 .github/scripts/report.py \
+            --stack laravel \
+            --layer unitarios \
+            --status "$STATUS" \
+            "${ARGS[@]}" \
+            --extra "$EXTRA"
+
+  # ---------------------------------------------------------------------------
+  integracion:
+    name: Integración
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+          MYSQL_DATABASE: laravel_testing
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, xml, ctype, iconv, mysql, pdo_mysql, bcmath
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - uses: actions/cache@v6
+        if: hashFiles('composer.lock') != ''
+        with:
+          path: vendor
+          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
+
+      - run: composer install --no-ansi --no-interaction --no-progress --prefer-dist
+      - name: Frontend
+        if: hashFiles('package.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if node -e "const s=require('./package.json').scripts||{}; process.exit(s.build?0:1)"; then
+            npm run build
+          else
+            echo "package.json sin script build; se omite."
+          fi
+
+      - name: MySQL + migrate
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/wait-mysql.sh
+          bash .github/scripts/create-db.sh
+          php artisan migrate --force
+
+      - name: Feature / HTTP / Inertia
+        run: |
+          set +e
+          mkdir -p reports
+          php artisan test --testsuite=Feature --log-junit reports/junit.xml
+          STATUS=$?
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          python3 .github/scripts/report.py \
+            --stack laravel \
+            --layer integracion \
+            --status "${STATUS:-1}" \
+            --junit reports/junit.xml \
+            --extra "Feature tests (HTTP + Inertia). No es E2E: no abren el browser."
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: laravel-integracion-logs
+          path: reports/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  e2e_gate:
+    name: ¿Hay Playwright?
+    runs-on: ubuntu-24.04
+    outputs:
+      playwright: ${{ steps.gate.outputs.playwright }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: gate
+        run: |
+          chmod +x .github/scripts/*.sh 2>/dev/null || true
+          if [ -f .github/scripts/has-e2e.sh ]; then
+            bash .github/scripts/has-e2e.sh >> "$GITHUB_OUTPUT"
+          else
+            if find e2e tests/e2e -type f \( -name '*.spec.ts' -o -name '*.spec.js' \) 2>/dev/null | grep -q .; then
+              echo "playwright=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "playwright=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: End to end (Playwright)
+    needs: [unitarios, integracion, e2e_gate]
+    if: needs.e2e_gate.outputs.playwright == 'true'
+    runs-on: ubuntu-24.04
+    # El navegador necesita sesión y caché persistentes entre requests: con el driver
+    # `array` (el del bloque env global) el login no sobrevive al redirect y da 419/401.
+    env:
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+          MYSQL_DATABASE: laravel_testing
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, xml, ctype, iconv, mysql, pdo_mysql, bcmath
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - run: composer install --no-ansi --no-interaction --no-progress --prefer-dist
+      - name: Frontend
+        if: hashFiles('package.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if node -e "const s=require('./package.json').scripts||{}; process.exit(s.build?0:1)"; then
+            npm run build
+          else
+            echo "package.json sin script build; se omite."
+          fi
+
+      - name: Instalar app, sembrar usuario y servir
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/wait-mysql.sh
+          bash .github/scripts/create-db.sh
+          php artisan migrate --force
+          php .github/scripts/create-playwright-users.php
+          bash .github/scripts/serve-app.sh "$PORTAL_BASE_URL"
+
+      - name: Instalar Playwright
+        run: |
+          # Specs en e2e/ (con su package.json) o en tests/e2e/ usando el package.json raíz.
+          if [ -f e2e/package.json ]; then
+            cd e2e
+            if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          elif [ ! -d node_modules/@playwright/test ]; then
+            npm install --no-save @playwright/test
+          fi
+          npx playwright install --with-deps chromium
+
+      - name: Ejecutar Playwright
+        run: |
+          set +e
+          STATUS=1
+          if [ -f e2e/package.json ]; then
+            CI=1 npm --prefix e2e test
+            rc=$?
+          elif [ -f e2e/playwright.config.ts ]; then
+            CI=1 npx playwright test --config=e2e/playwright.config.ts
+            rc=$?
+          else
+            CI=1 npx playwright test
+            rc=$?
+          fi
+          [ $rc -eq 0 ] && STATUS=0
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          JUNIT="e2e/test-results/junit.xml"
+          [ -f reports/junit.xml ] && JUNIT="reports/junit.xml"
+          python3 .github/scripts/report.py \
+            --stack laravel \
+            --layer e2e_playwright \
+            --status "${STATUS:-1}" \
+            --junit "$JUNIT" \
+            --extra "Playwright chromium (Node ${NODE_VERSION}) con usuario desechable; sin screenshots, video ni trace."
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: laravel-e2e-playwright
+          path: |
+            reports/
+            e2e/test-results/junit.xml
+            e2e/playwright-report/
+            /tmp/laravel-serve.log
+          if-no-files-found: ignore

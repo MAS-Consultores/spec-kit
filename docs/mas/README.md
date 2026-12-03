@@ -74,6 +74,8 @@ create a parallel stack configuration system.
   stack-specific security guidance.
 - [Repository Grounding](repository-grounding.md): inspected upstream surfaces
   that Phase 2 will likely modify or rely on.
+- [Testing Kits](testing-kits.md): per-stack automated tests installed by
+  `specify init --stack`, their fixed rules, and the `mas-testing-config` skill.
 
 ## Phase 2 Implementation Boundary
 
