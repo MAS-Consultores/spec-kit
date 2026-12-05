@@ -14,23 +14,43 @@ import { addedLineMap, overrideGitDir, resolveMergeBase } from "./check-diff-qua
 
 const DEFAULT_THRESHOLD = 0.8;
 
+const API_SRC = "apps/api/src/";
+const WEB_SRC = "apps/web/src/";
+const BRANCH_KEY_FIELDS = 3;
+const SKIP_REASON = "sin archivos de API ni web medibles en el diff; se omite la cobertura del diff";
+
 function parseLcov(text) {
   const files = new Map();
-  let current = "";
+  let current = null;
   for (const line of text.split("\n")) {
     if (line.startsWith("SF:")) {
-      current = line.slice(3);
-      files.set(current, { lines: new Map(), branches: [] });
+      const name = line.slice(3);
+      current = files.get(name);
+      if (!current) {
+        current = { lines: new Map(), branches: new Map() };
+        files.set(name, current);
+      }
     } else if (line.startsWith("DA:") && current) {
       const [lineNo, hits] = line.slice(3).split(",");
-      files.get(current).lines.set(Number(lineNo), Number(hits));
+      const lineNumber = Number(lineNo);
+      const previous = current.lines.get(lineNumber) ?? 0;
+      const next = Number(hits);
+      current.lines.set(lineNumber, previous > next ? previous : next);
     } else if (line.startsWith("BRDA:") && current) {
       const parts = line.slice(5).split(",");
       const taken = parts[3] === "-" ? 0 : Number(parts[3]);
-      files.get(current).branches.push({ line: Number(parts[0]), taken });
+      const key = parts.slice(0, BRANCH_KEY_FIELDS).join(",");
+      const seen = current.branches.get(key);
+      if (!seen || seen.taken < taken) current.branches.set(key, { line: Number(parts[0]), taken });
     }
   }
   return files;
+}
+
+export function isMeasuredSource(file) {
+  if (file.includes(".specify/reference") || file.includes("lint-fixtures/")) return false;
+  if (file.endsWith(".spec.ts") || file.endsWith(".e2e.ts") || file.endsWith(".test.ts")) return false;
+  return file.startsWith(API_SRC) || file.startsWith(WEB_SRC);
 }
 
 export function coverageRatio(lcovText, diffText, threshold) {
@@ -43,7 +63,7 @@ export function coverageRatio(lcovText, diffText, threshold) {
   let branchTotal = 0;
   for (const [file, lines] of added) {
     if (file.includes(".specify/reference")) continue;
-    const product = file.includes("apps/api/src/") && !file.endsWith(".spec.ts") && !file.endsWith(".e2e.ts") && !file.includes("lint-fixtures/");
+    const product = isMeasuredSource(file);
     const record = [...lcov.entries()].find(([name]) => name.endsWith(file) || file.endsWith(name));
     if (!record) {
       if (product) lineTotal += lines.size;
@@ -55,11 +75,15 @@ export function coverageRatio(lcovText, diffText, threshold) {
       lineTotal += 1;
       if ((data.lines.get(line) ?? 0) > 0) lineHit += 1;
     }
-    for (const branch of data.branches) {
+    for (const branch of data.branches.values()) {
       if (!lines.has(branch.line)) continue;
       branchTotal += 1;
       if (branch.taken > 0) branchHit += 1;
     }
+  }
+  const measured = [...added.keys()].filter((file) => isMeasuredSource(file));
+  if (measured.length === 0) {
+    return { ok: true, skipped: true, reason: SKIP_REASON, lineRatio: 1, branchRatio: 1, lineHit: 0, lineTotal: 0, branchHit: 0, branchTotal: 0 };
   }
   const lineRatio = lineTotal === 0 ? 1 : lineHit / lineTotal;
   const branchRatio = branchTotal === 0 ? 1 : branchHit / branchTotal;
@@ -68,11 +92,11 @@ export function coverageRatio(lcovText, diffText, threshold) {
 }
 
 function selfTest() {
-  const lcov = "SF:src/pay.ts\nDA:2,1\nDA:3,0\nBRDA:2,0,0,1\nBRDA:2,0,1,0\nend_of_record\n";
-  const diff = "diff --git a/src/pay.ts b/src/pay.ts\n--- a/src/pay.ts\n+++ b/src/pay.ts\n@@ -1,0 +2,2 @@\n+covered\n+missed\n";
+  const lcov = "SF:apps/api/src/pay.ts\nDA:2,1\nDA:3,0\nBRDA:2,0,0,1\nBRDA:2,0,1,0\nend_of_record\n";
+  const diff = "diff --git a/apps/api/src/pay.ts b/apps/api/src/pay.ts\n--- a/apps/api/src/pay.ts\n+++ b/apps/api/src/pay.ts\n@@ -1,0 +2,2 @@\n+covered\n+missed\n";
   const failing = coverageRatio(lcov, diff, 0.8);
   const off = coverageRatio(lcov, diff, 0);
-  const passing = coverageRatio("SF:src/pay.ts\nDA:2,1\nDA:3,2\nBRDA:2,0,0,1\nBRDA:2,0,1,1\nend_of_record\n", diff, 0.8);
+  const passing = coverageRatio("SF:apps/api/src/pay.ts\nDA:2,1\nDA:3,2\nBRDA:2,0,0,1\nBRDA:2,0,1,1\nend_of_record\n", diff, 0.8);
   if (failing.ok) {
     console.error("self-test: 50% de líneas nuevas debe fallar el 80%");
     process.exit(1);
@@ -101,6 +125,43 @@ function selfTest() {
   );
   if (!reference.ok || reference.lineTotal !== 0) {
     console.error("self-test: .specify/reference no entra en la cobertura");
+    process.exit(1);
+  }
+  const webDiff = [
+    "diff --git a/apps/web/src/panel.tsx b/apps/web/src/panel.tsx",
+    "--- a/apps/web/src/panel.tsx",
+    "+++ b/apps/web/src/panel.tsx",
+    "@@ -0,0 +1,2 @@",
+    "+export const panel = 1;",
+    "+export const ready = 2;",
+  ].join("\n");
+  const webMissing = coverageRatio("", webDiff, DEFAULT_THRESHOLD);
+  if (webMissing.ok || webMissing.lineTotal < 1) {
+    console.error("self-test: apps/web/src también exige el 80%");
+    process.exit(1);
+  }
+  const webCovered = coverageRatio(
+    "SF:apps/web/src/panel.tsx\nDA:1,1\nDA:2,1\nend_of_record\n",
+    webDiff,
+    DEFAULT_THRESHOLD,
+  );
+  if (!webCovered.ok) {
+    console.error("self-test: web cubierto debe pasar el 80%");
+    process.exit(1);
+  }
+  const configDiff = "diff --git a/apps/web/vitest.config.ts b/apps/web/vitest.config.ts\n--- a/apps/web/vitest.config.ts\n+++ b/apps/web/vitest.config.ts\n@@ -1,0 +1,1 @@\n+export default {};\n";
+  const skipped = coverageRatio("", configDiff, DEFAULT_THRESHOLD);
+  if (!skipped.ok || skipped.skipped !== true) {
+    console.error("self-test: sin fuentes medibles se omite el gate");
+    process.exit(1);
+  }
+  const renewal = "apps/web/src/session-renewal.ts";
+  const shard = (taken) =>
+    `SF:${renewal}\nDA:2,${taken}\nBRDA:2,0,0,${taken}\nBRDA:2,0,1,${taken}\nend_of_record\n`;
+  const renewalDiff = `diff --git a/${renewal} b/${renewal}\n--- a/${renewal}\n+++ b/${renewal}\n@@ -0,0 +2,1 @@\n+renew\n`;
+  const merged = coverageRatio(`${shard(1)}\n${shard(0)}\n`, renewalDiff, DEFAULT_THRESHOLD);
+  if (merged.branchHit !== 2 || merged.branchTotal !== 2 || !merged.ok) {
+    console.error(`self-test: los shards fusionan BRDA por máximo (${merged.branchHit}/${merged.branchTotal})`);
     process.exit(1);
   }
   console.log("check-diff-coverage self-test ok");
@@ -162,6 +223,10 @@ function runGate() {
 
 function report(lcovText, diffText) {
   const result = coverageRatio(lcovText, diffText, DEFAULT_THRESHOLD);
+  if (result.skipped) {
+    console.log(result.reason);
+    return;
+  }
   if (!result.ok) {
     console.error(
       `cobertura del diff por debajo del 80% (líneas ${result.lineHit}/${result.lineTotal}, ramas ${result.branchHit}/${result.branchTotal})`,

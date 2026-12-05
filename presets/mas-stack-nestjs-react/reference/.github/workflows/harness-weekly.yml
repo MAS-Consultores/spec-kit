@@ -14,17 +14,27 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
+concurrency:
+  group: harness-metrics
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   publish-metrics:
     if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/testing' ||
+      github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/master' ||
+      (
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
+      )
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -41,6 +51,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Download the trusted harness artifact
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}

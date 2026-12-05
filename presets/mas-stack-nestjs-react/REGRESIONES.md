@@ -400,6 +400,19 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-15 | `unit` ejecutaba `node_modules` de Node 26.13.1 sin fijar esa versión | el mismo archivo: el job `unit` usa `actions/setup-node` con `.nvmrc` |
 | D28-16 | los shards de cobertura subían el mismo `lcov.info` y uno pisaba al otro | el mismo archivo: cada shard publica `lcov-${{ matrix.shard }}` y el agregador concatena todos los `lcov.info` |
 
+## CI del preset nestjs-react (v1.4.5-mas.6)
+
+Portado desde MAS-Consultores/generico-reconocimiento (PRs #112, #115, #117 y #118, rama `testing`). D27-01..03 ya estaban usados.
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D28-21 | en un push `GITHUB_BASE_REF` iba vacío y el gate comparaba contra la rama por defecto atrasada | `tests/test_mas_v145_mas6.py` y `node scripts/lib/diff-base.mjs --self-test`: en push la primera base es `github.event.before` y, si no sirve, `origin/testing`. Un push a testing no lista `origin/master` |
+| D28-22 | `harness-weekly.yml` solo publicaba el `workflow_run` de `main` | el mismo archivo: el `if` acepta `workflow_dispatch` y las refs `testing`, `main` y `master`, con `cancel-in-progress: false`. El push a `testing` lo publica el job `harness-metrics` de `ci.yml` |
+| D28-23 | `ci.yml` no subía `harness-telemetry` y sin `SPEC_FEATURE` el registro quedaba en `skeleton` | el mismo archivo: el job `unit` sube el artefacto y `resolveSpecFeature` usa la rama `NNN-*` o `specs/NNN-*` |
+| D28-24 | `upgrade-datos` no corría `pg` en `apps/api` y quedaba omitido (verde) si `verify` fallaba | el mismo archivo: `working-directory: apps/api` y el paso `Exigir verify en código` sale 1 si `verify` no tuvo éxito. `integration`, `integration-shard` y `upgrade-datos` siguen solo en pull requests que no son borrador |
+| D28-25 | el 80 % del diff no aplicaba a `apps/web/src` y un diff sin fuentes medibles no se omitía | el mismo archivo y `--self-test` de `check-diff-coverage.mjs` |
+| D28-26 | `parseLcov` sumaba las ramas `BRDA` repetidas de varios shards | el mismo archivo: la clave es línea, bloque y rama, y se queda el máximo |
+
 ## Versiones probadas
 
 `specify init --stack nestjs-react` copia `pnpm-lock.yaml` y los `package.json` del esqueleto a `.specify/reference/`. Lo comprueba `test_reference_lockfile_is_what_init_installs`. El job `reference` hace `pnpm install --frozen-lockfile` sobre esa copia. Renovate solo actualiza el esqueleto (`renovate.json`); ese PR tiene que pasar este workflow. Así se cumple «última estable» sin resolver versiones en cada proyecto.

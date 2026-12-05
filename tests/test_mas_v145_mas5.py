@@ -34,7 +34,8 @@ def test_d28_01_concurrency_cancels_except_publish() -> None:
         document, text = _load(name)
         if name in PUBLISH:
             assert "publish-metrics:" in text
-            assert "cancel-in-progress" not in text
+            assert "cancel-in-progress: true" not in text
+            assert document["concurrency"]["cancel-in-progress"] is False
             continue
         concurrency = document["concurrency"]
         assert concurrency["cancel-in-progress"] is True
