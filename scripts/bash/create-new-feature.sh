@@ -329,6 +329,11 @@ get_highest_from_git_branches() {
 get_highest_feature_number() {
     local a b
     a=$(get_highest_from_specs "$SPECS_DIR")
+    # --dry-run keeps the historical contract: numbering looks only at specs/.
+    if [ "$DRY_RUN" = true ]; then
+        echo "$a"
+        return
+    fi
     b=$(get_highest_from_git_branches)
     if [ "$b" -gt "$a" ]; then echo "$b"; else echo "$a"; fi
 }

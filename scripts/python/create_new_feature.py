@@ -302,11 +302,12 @@ def _get_highest_from_git_branches(repo_root: Path) -> int:
     return highest
 
 
-def _highest_feature_number(specs_dir: Path, repo_root: Path) -> int:
-    return max(
-        _get_highest_from_specs(specs_dir),
-        _get_highest_from_git_branches(repo_root),
-    )
+def _highest_feature_number(specs_dir: Path, repo_root: Path, *, dry_run: bool) -> int:
+    from_specs = _get_highest_from_specs(specs_dir)
+    # --dry-run keeps the historical contract: numbering looks only at specs/.
+    if dry_run:
+        return from_specs
+    return max(from_specs, _get_highest_from_git_branches(repo_root))
 
 
 def _fit_branch_name(feature_num: str, branch_suffix: str) -> str:
@@ -425,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
         else:
-            number = _highest_feature_number(specs_dir, repo_root) + 1
+            number = _highest_feature_number(specs_dir, repo_root, dry_run=args.dry_run) + 1
         if number > _MAX_FEATURE_NUMBER:
             rejected_number = branch_number or str(number)
             number_label = "--number" if branch_number else "feature number"
@@ -450,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if spec_conflict:
                 requested_num = feature_num
-                number = _highest_feature_number(specs_dir, repo_root)
+                number = _highest_feature_number(specs_dir, repo_root, dry_run=args.dry_run)
                 while True:
                     number += 1
                     if number > _MAX_FEATURE_NUMBER:

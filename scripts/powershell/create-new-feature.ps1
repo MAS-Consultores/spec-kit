@@ -98,6 +98,8 @@ function Get-HighestNumberFromGitBranches {
 function Get-HighestFeatureNumber {
     param([string]$SpecsDir)
     $fromSpecs = Get-HighestNumberFromSpecs -SpecsDir $SpecsDir
+    # -DryRun keeps the historical contract: numbering looks only at specs/.
+    if ($DryRun) { return $fromSpecs }
     $fromGit = Get-HighestNumberFromGitBranches
     if ($fromGit -gt $fromSpecs) { return $fromGit }
     return $fromSpecs
