@@ -37,8 +37,17 @@ until the feature branch exists and is checked out.
 
 1. From the repository root, confirm this is a git work tree:
    `git rev-parse --is-inside-work-tree`. If it fails, stop and report the error.
-2. Base the feature on `main`:
+2. Re-run or git-extension check: if `git symbolic-ref --short HEAD` is already
+   `NNN-short-name`, this is a re-run of the same feature or the optional git
+   extension `before_specify` hook (`speckit.git.feature` /
+   `create-new-feature-branch`) already created the feature branch. Do not check
+   out another branch. Do not run `create-new-feature-branch` again: that script
+   creates a second branch besides the MAS one. Run the script in step 4 with
+   `--reuse-current` (Bash) or `-ReuseCurrent` (PowerShell) and continue at step 5.
+   Otherwise base the feature on `main`:
    - If `git rev-parse --verify main` succeeds, `git checkout main`.
+   - If `main` does not exist but `testing`, `master` or `develop` does, stay on
+     the branch the developer is on (their base) and do not create `main`.
    - If `main` does not exist and `git rev-parse --verify HEAD` fails (unborn
      repository), stay on the unborn branch and continue. The next `git checkout -b`
      names that first branch.
@@ -46,7 +55,8 @@ until the feature branch exists and is checked out.
 3. Build a 2-4 word English short name (action-noun when possible).
 4. Run the bundled script and require exit code 0. On Windows PowerShell use the
    `.ps1` script; otherwise use Bash. Stop on any failure and show stderr. Do not
-   create the spec directory by hand as a fallback.
+   create the spec directory by hand as a fallback. Do not run
+   `create-new-feature-branch` before or after this script.
    - Bash: `.specify/scripts/bash/create-new-feature.sh --json --short-name "<short-name>" "<feature description>"`
    - PowerShell: `.specify/scripts/powershell/create-new-feature.ps1 -Json -ShortName "<short-name>" "<feature description>"`
 5. Parse `BRANCH_NAME` from the JSON. It must look like `NNN-short-name` (sequential

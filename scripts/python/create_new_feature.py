@@ -78,7 +78,8 @@ def _persistence_assignments(
 def _usage(argv0: str) -> str:
     return (
         f"Usage: {argv0} [--json] [--dry-run] [--allow-existing-branch] "
-        "[--short-name <name>] [--number N] [--timestamp] <feature_description>"
+        "[--reuse-current] [--short-name <name>] [--number N] [--timestamp] "
+        "<feature_description>"
     )
 
 
@@ -89,6 +90,7 @@ Options:
   --json              Output in JSON format
   --dry-run           Compute feature name and paths without creating directories or files
   --allow-existing-branch  Reuse an existing feature directory if it already exists
+  --reuse-current     Stay on the current NNN-* branch instead of creating another
   --short-name <name> Provide a custom short name (2-4 words) for the feature
   --number N          Prefer a feature number (auto-corrected if its specs prefix exists)
   --timestamp         Use timestamp prefix (YYYYMMDD-HHMMSS) instead of sequential numbering
@@ -106,6 +108,7 @@ class Args:
     json_mode: bool = False
     dry_run: bool = False
     allow_existing: bool = False
+    reuse_current: bool = False
     short_name: str = ""
     branch_number: str = ""
     use_timestamp: bool = False
@@ -116,6 +119,7 @@ def _parse_args(argv: list[str], argv0: str) -> Args:
     json_mode = False
     dry_run = False
     allow_existing = False
+    reuse_current = False
     short_name = ""
     branch_number = ""
     use_timestamp = False
@@ -130,6 +134,8 @@ def _parse_args(argv: list[str], argv0: str) -> Args:
             dry_run = True
         elif arg == "--allow-existing-branch":
             allow_existing = True
+        elif arg == "--reuse-current":
+            reuse_current = True
         elif arg in {"--short-name", "--number"}:
             if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
                 print(f"Error: {arg} requires a value", file=sys.stderr)
@@ -163,6 +169,7 @@ def _parse_args(argv: list[str], argv0: str) -> Args:
         json_mode=json_mode,
         dry_run=dry_run,
         allow_existing=allow_existing,
+        reuse_current=reuse_current,
         short_name=short_name,
         branch_number=branch_number,
         use_timestamp=use_timestamp,
@@ -225,6 +232,83 @@ def _get_highest_from_specs(specs_dir: Path) -> int:
     return highest
 
 
+_NUMBERED_BRANCH = re.compile(r"^([0-9]{3,})-")
+_TIMESTAMP_BRANCH = re.compile(r"^[0-9]{8}-[0-9]{6}-")
+
+
+def _current_numbered_branch(repo_root: Path) -> str | None:
+    inside = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=repo_root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if inside.returncode != 0:
+        return None
+    current = subprocess.run(
+        ["git", "symbolic-ref", "--short", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    name = current.stdout.strip()
+    if current.returncode != 0 or not _NUMBERED_BRANCH.match(name):
+        return None
+    return name
+
+
+def _get_highest_from_git_branches(repo_root: Path) -> int:
+    inside = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=repo_root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if inside.returncode != 0:
+        return 0
+    listed = subprocess.run(
+        [
+            "git",
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    highest = 0
+    for line in listed.stdout.splitlines():
+        name = line.strip()
+        if name.startswith("refs/heads/"):
+            name = name[len("refs/heads/") :]
+        else:
+            remote = re.match(r"^refs/remotes/[^/]+/(.+)$", name)
+            if remote:
+                name = remote.group(1)
+        if _TIMESTAMP_BRANCH.match(name):
+            continue
+        match = _NUMBERED_BRANCH.match(name)
+        if not match:
+            continue
+        number = _int64_from_digits(match.group(1))
+        if number is not None:
+            highest = max(highest, number)
+    return highest
+
+
+def _highest_feature_number(specs_dir: Path, repo_root: Path) -> int:
+    return max(
+        _get_highest_from_specs(specs_dir),
+        _get_highest_from_git_branches(repo_root),
+    )
+
+
 def _fit_branch_name(feature_num: str, branch_suffix: str) -> str:
     """Fit a feature prefix and suffix within GitHub's branch-name limit."""
     branch_name = f"{feature_num}-{branch_suffix}"
@@ -273,6 +357,31 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run:
         specs_dir.mkdir(parents=True, exist_ok=True)
 
+    forced_branch = ""
+    if args.reuse_current:
+        current = _current_numbered_branch(repo_root)
+        if current:
+            current_dir = specs_dir / current
+            if current_dir.is_dir():
+                number_match = re.match(r"^([0-9]+)", current)
+                feature_num = number_match.group(1) if number_match else ""
+                spec_file = current_dir / "spec.md"
+                if args.json_mode:
+                    sys.stdout.write(
+                        _json_line(
+                            {
+                                "BRANCH_NAME": current,
+                                "SPEC_FILE": str(spec_file),
+                                "FEATURE_NUM": feature_num,
+                                "REUSED": True,
+                            }
+                        )
+                    )
+                else:
+                    print(f"BRANCH_NAME: {current}")
+                return 0
+            forced_branch = current
+
     if args.short_name:
         branch_suffix = _clean_branch_name(args.short_name)
     else:
@@ -316,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
         else:
-            number = _get_highest_from_specs(specs_dir) + 1
+            number = _highest_feature_number(specs_dir, repo_root) + 1
         if number > _MAX_FEATURE_NUMBER:
             rejected_number = branch_number or str(number)
             number_label = "--number" if branch_number else "feature number"
@@ -341,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if spec_conflict:
                 requested_num = feature_num
-                number = _get_highest_from_specs(specs_dir)
+                number = _highest_feature_number(specs_dir, repo_root)
                 while True:
                     number += 1
                     if number > _MAX_FEATURE_NUMBER:
@@ -367,9 +476,17 @@ def main(argv: list[str] | None = None) -> int:
 
     original_branch_name = f"{feature_num}-{branch_suffix}"
     branch_name = _fit_branch_name(feature_num, branch_suffix)
+    if forced_branch:
+        branch_name = forced_branch
+        timestamp = re.match(r"^([0-9]{8}-[0-9]{6})-", forced_branch)
+        sequential = re.match(r"^([0-9]+)", forced_branch)
+        if timestamp:
+            feature_num = timestamp.group(1)
+        elif sequential:
+            feature_num = sequential.group(1)
 
     # GitHub enforces a 244-byte limit on branch names.
-    if branch_name != original_branch_name:
+    if not forced_branch and branch_name != original_branch_name:
         print(
             "[specify] Warning: Branch name exceeded GitHub's 244-byte limit",
             file=sys.stderr,
