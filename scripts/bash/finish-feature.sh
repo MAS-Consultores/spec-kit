@@ -37,6 +37,14 @@ if [ -z "$feature_sha" ]; then
 fi
 
 if ! git show-ref --verify --quiet refs/heads/main; then
+    # MAS: a repository whose base is testing, master or develop has no local main.
+    # Never invent one at the first commit; the PR into that base is the merge.
+    for other in testing master develop; do
+        if git show-ref --verify --quiet "refs/heads/$other"; then
+            echo "[finish-feature] no 'main'; base is '$other'. Skipping the local merge; open a PR into '$other'." >&2
+            exit 0
+        fi
+    done
     root="$(git rev-list --max-parents=0 HEAD | head -n 1)"
     if [ -z "$root" ]; then
         fail "cannot find the root commit"

@@ -46,6 +46,14 @@ $featureSha = "$featureSha".Trim()
 
 git show-ref --verify --quiet refs/heads/main
 if ($LASTEXITCODE -ne 0) {
+    # MAS: a repository whose base is testing, master or develop has no local main.
+    foreach ($other in @('testing', 'master', 'develop')) {
+        git show-ref --verify --quiet "refs/heads/$other"
+        if ($LASTEXITCODE -eq 0) {
+            [Console]::Error.WriteLine("[finish-feature] no 'main'; base is '$other'. Skipping the local merge; open a PR into '$other'.")
+            exit 0
+        }
+    }
     $roots = @(git rev-list --max-parents=0 HEAD)
     if ($LASTEXITCODE -ne 0 -or $roots.Count -eq 0) {
         Fail 'cannot find the root commit'
