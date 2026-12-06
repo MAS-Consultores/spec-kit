@@ -9,7 +9,10 @@ on:
   workflow_run:
     workflows: ["Lint gates"]
     types: [completed]
-    branches: [main]
+    # main, testing y master: un push de Lint gates en la rama de integración
+    # (merge del PR a testing, o de testing a master) puede publicar.
+    # Una rama de feature no entra. El job igual exige conclusion success y event push.
+    branches: [main, testing, master]
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -25,15 +28,16 @@ jobs:
   publish-metrics:
     if: >
       github.event_name == 'workflow_dispatch' ||
-      github.ref == 'refs/heads/testing' ||
-      github.ref == 'refs/heads/main' ||
-      github.ref == 'refs/heads/master' ||
       (
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        (
+          github.event.workflow_run.head_branch == 'main' ||
+          github.event.workflow_run.head_branch == 'testing' ||
+          github.event.workflow_run.head_branch == 'master'
+        ) &&
+        github.event.workflow_run.head_repository.full_name == github.repository
       )
     runs-on: ubuntu-latest
     permissions:
@@ -65,6 +69,10 @@ jobs:
       - name: Merge runs
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/metrics-out"
+          if [ ! -f "$RUNNER_TEMP/jsonl-list.txt" ]; then
+            : > "$RUNNER_TEMP/jsonl-list.txt"
+          fi
           mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"
           node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "${files[@]}"
 

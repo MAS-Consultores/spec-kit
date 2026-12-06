@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -32,18 +33,139 @@ def test_d28_21_push_uses_before_or_testing_not_master() -> None:
     assert "GITHUB_EVENT_BEFORE" in fetch
 
 
-def test_d28_22_weekly_follows_testing_flow_without_cancelling() -> None:
+def _tokenize_if(expression: str) -> list[str]:
+    tokens: list[str] = []
+    index = 0
+    while index < len(expression):
+        char = expression[index]
+        if char.isspace():
+            index += 1
+            continue
+        if expression.startswith(("==", "&&", "||"), index):
+            tokens.append(expression[index : index + 2])
+            index += 2
+            continue
+        if char in "()":
+            tokens.append(char)
+            index += 1
+            continue
+        if char == "'":
+            end = expression.index("'", index + 1)
+            tokens.append(expression[index : end + 1])
+            index = end + 1
+            continue
+        end = index + 1
+        while end < len(expression) and expression[end] not in " \t\n()'":
+            if expression.startswith(("==", "&&", "||"), end):
+                break
+            end += 1
+        tokens.append(expression[index:end])
+        index = end
+    return tokens
+
+
+def _eval_if(expression: str, context: dict[str, str]) -> bool:
+    tokens = _tokenize_if(expression)
+    position = 0
+
+    def peek() -> str:
+        return tokens[position] if position < len(tokens) else ""
+
+    def take() -> str:
+        nonlocal position
+        token = tokens[position]
+        position += 1
+        return token
+
+    def parse_or() -> bool:
+        value = parse_and()
+        while peek() == "||":
+            take()
+            right = parse_and()
+            value = value or right
+        return value
+
+    def parse_and() -> bool:
+        value = parse_cmp()
+        while peek() == "&&":
+            take()
+            right = parse_cmp()
+            value = value and right
+        return value
+
+    def parse_cmp() -> bool:
+        if peek() == "(":
+            take()
+            value = parse_or()
+            assert take() == ")"
+            return value
+        left = take()
+        assert take() == "=="
+        right = take()
+        return _lookup(left, context) == _lookup(right, context)
+
+    value = parse_or()
+    assert position == len(tokens), tokens[position:]
+    return value
+
+
+def _lookup(token: str, context: dict[str, str]) -> str:
+    if token.startswith("'") and token.endswith("'"):
+        return token[1:-1]
+    return context[token]
+
+
+def _weekly_context(**overrides: str) -> dict[str, str]:
+    context = {
+        "github.event_name": "workflow_run",
+        "github.ref": "refs/heads/main",
+        "github.repository": "acme/app",
+        "github.event.workflow_run.conclusion": "success",
+        "github.event.workflow_run.event": "push",
+        "github.event.workflow_run.head_branch": "main",
+        "github.event.workflow_run.head_repository.full_name": "acme/app",
+    }
+    context.update(overrides)
+    return context
+
+
+def test_d28_22_weekly_success_still_gates_every_path(tmp_path: Path) -> None:
     text = (REFERENCE / ".github" / "workflows" / "harness-weekly.yml").read_text(encoding="utf-8")
     document = yaml.safe_load(text)
     assert document["concurrency"]["cancel-in-progress"] is False
-    assert "workflow_dispatch" in text
-    job = document["jobs"]["publish-metrics"]["if"]
-    assert "refs/heads/testing" in job
-    assert "refs/heads/master" in job
-    assert "workflow_dispatch" in job
-    ci = (REFERENCE / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "harness-metrics:" in ci
-    assert "refs/heads/testing" in ci
+    trigger = document.get("on", document.get(True))
+    assert set(trigger["workflow_run"]["branches"]) == {"main", "testing", "master"}
+    expression = document["jobs"]["publish-metrics"]["if"]
+    assert "github.ref ==" not in expression
+
+    def runs(**overrides: str) -> bool:
+        return _eval_if(expression, _weekly_context(**overrides))
+
+    assert runs(**{"github.event_name": "workflow_dispatch"})
+    assert not runs(**{"github.event_name": "schedule", "github.ref": "refs/heads/master"})
+    for ref in ("refs/heads/main", "refs/heads/testing", "refs/heads/master"):
+        assert not runs(
+            **{
+                "github.ref": ref,
+                "github.event.workflow_run.conclusion": "failure",
+                "github.event.workflow_run.head_branch": ref.removeprefix("refs/heads/"),
+            }
+        )
+    for branch in ("main", "testing", "master"):
+        assert runs(**{"github.event.workflow_run.head_branch": branch})
+    assert not runs(**{"github.event.workflow_run.head_branch": "001-add-login"})
+    assert not runs(**{"github.event.workflow_run.event": "pull_request", "github.event.workflow_run.head_branch": "testing"})
+    assert not runs(
+        **{"github.event.workflow_run.head_repository.full_name": "other/app"}
+    )
+
+    merge = next(step["run"] for step in document["jobs"]["publish-metrics"]["steps"] if step["name"] == "Merge runs")
+    env = os.environ.copy()
+    env["RUNNER_TEMP"] = str(tmp_path)
+    result = subprocess.run(["bash", "-c", merge], cwd=REFERENCE, env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "jsonl-list.txt").is_file()
+    assert (tmp_path / "metrics-out" / "runs.jsonl").is_file()
 
 
 def test_d28_23_ci_uploads_harness_telemetry_and_names_the_feature() -> None:
