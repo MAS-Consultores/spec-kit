@@ -160,9 +160,16 @@ def test_d28_22_weekly_success_still_gates_every_path(tmp_path: Path) -> None:
     )
 
     merge = next(step["run"] for step in document["jobs"]["publish-metrics"]["steps"] if step["name"] == "Merge runs")
+    assert merge.index(': > "$RUNNER_TEMP/jsonl-list.txt"') < merge.index("mapfile")
+    # macOS ships Bash 3.2, which has no mapfile. GitHub runs this step on Ubuntu.
+    # The stand-in read fails the same way when the list file was never created.
+    portable = merge.replace(
+        'mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"',
+        'files=(); while IFS= read -r line || [ -n "$line" ]; do files+=("$line"); done < "$RUNNER_TEMP/jsonl-list.txt"',
+    )
     env = os.environ.copy()
     env["RUNNER_TEMP"] = str(tmp_path)
-    result = subprocess.run(["bash", "-c", merge], cwd=REFERENCE, env=env, capture_output=True, text=True, check=False)
+    result = subprocess.run(["bash", "-c", portable], cwd=REFERENCE, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "jsonl-list.txt").is_file()
     assert (tmp_path / "metrics-out" / "runs.jsonl").is_file()
