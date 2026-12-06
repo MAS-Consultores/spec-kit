@@ -11,7 +11,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [testing, main]
+    branches: [testing, main, master]
   schedule:
     - cron: "30 6 * * *"
 
@@ -194,7 +194,10 @@ jobs:
         run: |
           set -euo pipefail
           pnpm --filter @demo/api exec vitest run --config vitest.config.ts --changed "${{ steps.tests.outputs.changedRef }}" --coverage --shard=${{ matrix.shard }}/2
-          pnpm --filter @demo/web exec vitest run --changed "${{ steps.tests.outputs.changedRef }}" --shard=${{ matrix.shard }}/2
+          pnpm --filter @demo/web exec vitest run --changed "${{ steps.tests.outputs.changedRef }}" --coverage --coverage.provider=v8 --coverage.reporter=lcov --shard=${{ matrix.shard }}/2
+          mkdir -p apps/api/coverage apps/web/coverage
+          test -f apps/api/coverage/lcov.info || : > apps/api/coverage/lcov.info
+          test -f apps/web/coverage/lcov.info || : > apps/web/coverage/lcov.info
 
       - name: Publicar telemetría del harness
         if: always() && matrix.shard == '1'
@@ -210,7 +213,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: lcov-${{ matrix.shard }}
-          path: apps/api/coverage/lcov.info
+          path: |
+            apps/api/coverage/lcov.info
+            apps/web/coverage/lcov.info
 
   verify:
     needs: [prepare, unit]
@@ -260,18 +265,7 @@ jobs:
         if: steps.tests.outputs.mode == 'affected'
         run: |
           set -euo pipefail
-          mkdir -p apps/api/coverage
-          : > apps/api/coverage/lcov.info
-          found=0
-          while IFS= read -r file; do
-            cat "$file" >> apps/api/coverage/lcov.info
-            found=$((found + 1))
-          done < <(find lcov-shards -name lcov.info | sort)
-          test "$found" -ge 1
-          if [ ! -s apps/api/coverage/lcov.info ]; then
-            echo "un archivo cambiado no dejó cobertura; no se acepta cero" >&2
-            exit 1
-          fi
+          node scripts/merge-shard-lcov.mjs --shards lcov-shards --root .
           CI_AFFECTED=1 node scripts/check-diff-coverage.mjs --gate
 
   integration-shard:
@@ -496,7 +490,10 @@ jobs:
 
   harness-metrics:
     needs: [unit, verify]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/testing' && needs.unit.result == 'success' && needs.verify.result == 'success'
+    # Lint gates no escucha push. Un push a testing o master publica aquí.
+    # Agregar master al trigger de ci suma una corrida de prepare, unit y verify
+    # por cada push a master. Los push a testing ya corrían; no se agrega push a Lint gates.
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/testing' || github.ref == 'refs/heads/master') && needs.unit.result == 'success' && needs.verify.result == 'success'
     concurrency:
       group: harness-metrics
       cancel-in-progress: false

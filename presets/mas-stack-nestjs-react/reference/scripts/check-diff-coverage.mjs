@@ -16,6 +16,8 @@ const DEFAULT_THRESHOLD = 0.8;
 
 const API_SRC = "apps/api/src/";
 const WEB_SRC = "apps/web/src/";
+const API_LCOV = "apps/api/coverage/lcov.info";
+const WEB_LCOV = "apps/web/coverage/lcov.info";
 const BRANCH_KEY_FIELDS = 3;
 const SKIP_REASON = "sin archivos de API ni web medibles en el diff; se omite la cobertura del diff";
 
@@ -89,6 +91,15 @@ export function coverageRatio(lcovText, diffText, threshold) {
   const branchRatio = branchTotal === 0 ? 1 : branchHit / branchTotal;
   const ok = lineRatio + 1e-9 >= threshold && branchRatio + 1e-9 >= threshold;
   return { ok, lineRatio, branchRatio, lineHit, lineTotal, branchHit, branchTotal };
+}
+
+export function gateReports(apiText, webText, diffText) {
+  const apiEmpty = apiText.trim() === "";
+  const webEmpty = webText.trim() === "";
+  if (apiEmpty && webEmpty) {
+    return { ok: false, reason: "la suite afectada no dejó lcov; no se acepta cobertura cero" };
+  }
+  return coverageRatio(`${apiText}\n${webText}`, diffText, DEFAULT_THRESHOLD);
 }
 
 function selfTest() {
@@ -201,24 +212,29 @@ export function gitDiffFailureText(error) {
   return ["check-diff-coverage: git diff falló", stderr, message].filter((line) => line.trim()).join("\n");
 }
 
+function readReport(root, relativePath) {
+  const lcovPath = join(root, relativePath);
+  if (!existsSync(lcovPath)) return "";
+  return readFileSync(lcovPath, "utf8");
+}
+
 function runGate() {
   const root = projectRoot();
-  const lcovPath = join(root, "apps/api/coverage/lcov.info");
-  if (process.env.CI_AFFECTED === "1") {
-    if (!existsSync(lcovPath) || readFileSync(lcovPath, "utf8").trim() === "") {
-      console.error("check-diff-coverage: la suite afectada no dejó lcov; no se acepta cobertura cero");
-      process.exit(1);
-    }
-  } else {
+  if (process.env.CI_AFFECTED !== "1") {
     execFileSync("pnpm", ["--filter", "@demo/api", "test:coverage"], { cwd: root, stdio: "inherit" });
-  }
-  if (!existsSync(lcovPath)) {
-    console.error("check-diff-coverage: --gate no encontró apps/api/coverage/lcov.info");
-    process.exit(1);
   }
   const diffPath = join(tmpdir(), "diff-coverage.txt");
   writeFileSync(diffPath, collectDiff());
-  return report(readFileSync(lcovPath, "utf8"), readFileSync(diffPath, "utf8"));
+  const result = gateReports(readReport(root, API_LCOV), readReport(root, WEB_LCOV), readFileSync(diffPath, "utf8"));
+  if (result.skipped) {
+    console.log(result.reason);
+    return;
+  }
+  if (!result.ok) {
+    console.error(result.reason ?? `cobertura del diff por debajo del 80% (líneas ${result.lineHit}/${result.lineTotal}, ramas ${result.branchHit}/${result.branchTotal})`);
+    process.exit(1);
+  }
+  console.log("diff coverage ok");
 }
 
 function report(lcovText, diffText) {

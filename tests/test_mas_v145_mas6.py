@@ -99,6 +99,11 @@ def _eval_if(expression: str, context: dict[str, str]) -> bool:
             assert take() == ")"
             return value
         left = take()
+        if peek() == "(":
+            take()
+            assert take() == ")"
+            assert left == "always"
+            return True
         assert take() == "=="
         right = take()
         return _lookup(left, context) == _lookup(right, context)
@@ -215,3 +220,154 @@ def test_d28_25_and_26_web_coverage_and_merged_branches() -> None:
     source = (REFERENCE / "scripts" / "check-diff-coverage.mjs").read_text(encoding="utf-8")
     assert "apps/web/src/" in source
     assert "se omite la cobertura del diff" in source
+
+
+WEB_DIFF = "\n".join(
+    [
+        "diff --git a/apps/web/src/panel.tsx b/apps/web/src/panel.tsx",
+        "--- a/apps/web/src/panel.tsx",
+        "+++ b/apps/web/src/panel.tsx",
+        "@@ -0,0 +1,2 @@",
+        "+export const panel = 1;",
+        "+export const ready = 2;",
+    ]
+)
+WEB_LCOV = "SF:apps/web/src/panel.tsx\nDA:1,1\nDA:2,1\nend_of_record\n"
+
+
+def test_d28_27_web_lcov_is_published_concatenated_and_gates(tmp_path: Path) -> None:
+    document = yaml.safe_load((REFERENCE / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    unit = document["jobs"]["unit"]
+    affected = next(step for step in unit["steps"] if step["name"] == "Tests afectados")
+    assert "--coverage --coverage.provider=v8 --coverage.reporter=lcov" in affected["run"]
+    upload = next(step for step in unit["steps"] if step["name"] == "Publicar lcov del shard")
+    uploaded = upload["with"]["path"]
+    assert "apps/web/coverage/lcov.info" in uploaded
+    assert upload["with"]["name"].startswith("lcov-")
+    measure = next(step for step in document["jobs"]["verify"]["steps"] if step["name"] == "Medir la cobertura del diff")
+    assert "merge-shard-lcov.mjs" in measure["run"]
+
+    shard = tmp_path / "lcov-shards" / "lcov-1" / "apps" / "web" / "coverage"
+    shard.mkdir(parents=True)
+    (shard / "lcov.info").write_text(WEB_LCOV, encoding="utf-8")
+    out = tmp_path / "root"
+    merged = subprocess.run(
+        ["node", "scripts/merge-shard-lcov.mjs", "--shards", str(tmp_path / "lcov-shards"), "--root", str(out)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert merged.returncode == 0, merged.stderr
+    web_report = out / "apps" / "web" / "coverage" / "lcov.info"
+    api_report = out / "apps" / "api" / "coverage" / "lcov.info"
+    assert "panel.tsx" in web_report.read_text(encoding="utf-8")
+    assert api_report.read_text(encoding="utf-8").strip() == ""
+
+    module_url = (REFERENCE / "scripts" / "check-diff-coverage.mjs").as_uri()
+    diff_file = tmp_path / "web.diff"
+    diff_file.write_text(WEB_DIFF, encoding="utf-8")
+    gated = subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            "\n".join(
+                [
+                    'import { readFileSync } from "node:fs";',
+                    f"import {{ gateReports }} from {module_url!r};",
+                    "const api = readFileSync(process.argv[1], 'utf8');",
+                    "const web = readFileSync(process.argv[2], 'utf8');",
+                    "const diff = readFileSync(process.argv[3], 'utf8');",
+                    "const result = gateReports(api, web, diff);",
+                    "if (!result.ok) process.exit(1);",
+                    'process.stdout.write("diff coverage ok\\n");',
+                ]
+            ),
+            str(api_report),
+            str(web_report),
+            str(diff_file),
+        ],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert gated.returncode == 0, gated.stderr or gated.stdout
+    assert "diff coverage ok" in gated.stdout
+
+
+def test_d28_28_master_push_publishes_from_ci_not_lint_gates() -> None:
+    document = yaml.safe_load((REFERENCE / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    expression = document["jobs"]["harness-metrics"]["if"]
+
+    def runs(ref: str, event: str = "push") -> bool:
+        return _eval_if(
+            expression,
+            {
+                "github.event_name": event,
+                "github.ref": ref,
+                "needs.unit.result": "success",
+                "needs.verify.result": "success",
+            },
+        )
+
+    assert runs("refs/heads/testing")
+    assert runs("refs/heads/master")
+    assert not runs("refs/heads/main")
+    assert not runs("refs/heads/001-add-login")
+    assert not runs("refs/heads/master", "pull_request")
+    lint = yaml.safe_load((REFERENCE / ".github" / "workflows" / "lint-gates.yml").read_text(encoding="utf-8"))
+    lint_on = lint.get("on", lint.get(True))
+    assert "push" not in lint_on
+    trigger = document.get("on", document.get(True))
+    assert set(trigger["push"]["branches"]) >= {"testing", "main", "master"}
+    weekly = (REFERENCE / ".github" / "workflows" / "harness-weekly.yml").read_text(encoding="utf-8")
+    assert "un push de Lint gates" not in weekly
+
+
+def test_d28_29_dispatch_without_paths_does_not_publish(tmp_path: Path) -> None:
+    weekly = yaml.safe_load((REFERENCE / ".github" / "workflows" / "harness-weekly.yml").read_text(encoding="utf-8"))
+    push = next(step["run"] for step in weekly["jobs"]["publish-metrics"]["steps"] if step["name"] == "Push the metrics branch")
+    assert push.index("--require-publish") < push.index("git push")
+    empty = tmp_path / "empty-out"
+    wrote = subprocess.run(
+        ["node", "scripts/merge-week-metrics.mjs", "--out", str(empty)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wrote.returncode == 0, wrote.stderr
+    assert (empty / "publish.txt").read_text(encoding="utf-8").strip() == "skip"
+    skipped = subprocess.run(
+        ["node", "scripts/merge-week-metrics.mjs", "--require-publish", str(empty)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert skipped.returncode != 0
+    sample = tmp_path / "one.jsonl"
+    sample.write_text(
+        '{"gate":"lint","feature":"a","phase":"ci","at":"2026-11-02T00:00:00Z","ok":true,"round":1,"durationMs":1}\n',
+        encoding="utf-8",
+    )
+    filled = tmp_path / "filled-out"
+    kept = subprocess.run(
+        ["node", "scripts/merge-week-metrics.mjs", "--out", str(filled), str(sample)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert kept.returncode == 0, kept.stderr
+    assert (filled / "publish.txt").read_text(encoding="utf-8").strip() == "push"
+    allowed = subprocess.run(
+        ["node", "scripts/merge-week-metrics.mjs", "--require-publish", str(filled)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert allowed.returncode == 0

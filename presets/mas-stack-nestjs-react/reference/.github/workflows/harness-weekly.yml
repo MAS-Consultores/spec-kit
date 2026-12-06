@@ -2,15 +2,15 @@ name: Harness weekly
 
 # Publica docs/metrics/runs.jsonl y harness.md solo en la rama metrics.
 # main y las ramas de trabajo no los versionan.
-# El artefacto sale del workflow de CI fijado, en un push a main del mismo
-# repositorio. schedule y workflow_dispatch no descargan runs ajenos.
+# El artefacto sale de Lint gates, que solo corre en pull_request. Un push
+# a testing o master no dispara este workflow: lo publica harness-metrics
+# en ci.yml. schedule y workflow_dispatch no descargan runs ajenos.
 
 on:
   workflow_run:
     workflows: ["Lint gates"]
     types: [completed]
-    # main, testing y master: un push de Lint gates en la rama de integración
-    # (merge del PR a testing, o de testing a master) puede publicar.
+    # El filtro mira la rama del pull request de Lint gates, no un push.
     # Una rama de feature no entra. El job igual exige conclusion success y event push.
     branches: [main, testing, master]
   schedule:
@@ -79,6 +79,10 @@ jobs:
       - name: Push the metrics branch
         run: |
           set -euo pipefail
+          if ! node scripts/merge-week-metrics.mjs --require-publish "$RUNNER_TEMP/metrics-out"; then
+            echo "sin rutas de telemetría; no se toca la rama metrics"
+            exit 0
+          fi
           git fetch origin metrics || true
           if git rev-parse --verify --quiet refs/remotes/origin/metrics >/dev/null; then
             git checkout -B metrics origin/metrics

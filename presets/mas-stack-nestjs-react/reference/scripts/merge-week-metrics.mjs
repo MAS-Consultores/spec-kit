@@ -70,6 +70,14 @@ export function mergeParts(parts) {
   return parts.reduce((acc, lines) => mergeLines(acc, lines), []);
 }
 
+export const PUBLISH_FILE = "publish.txt";
+export const PUBLISH_PUSH = "push";
+export const PUBLISH_SKIP = "skip";
+
+export function publishDecision(paths) {
+  return paths.some((file) => file.trim() !== "") ? PUBLISH_PUSH : PUBLISH_SKIP;
+}
+
 export function writeMetrics(dir, lines) {
   mkdirSync(dir, { recursive: true });
   const jsonl = lines.length ? `${lines.join("\n")}\n` : "";
@@ -108,7 +116,11 @@ function selfTest() {
 
 const invoked = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (invoked && process.argv.includes("--self-test")) selfTest();
-else if (invoked) {
+else if (invoked && process.argv.includes("--require-publish")) {
+  const dir = process.argv[process.argv.indexOf("--require-publish") + 1];
+  const decision = readFileSync(join(dir, PUBLISH_FILE), "utf8").trim();
+  process.exit(decision === PUBLISH_PUSH ? 0 : 1);
+} else if (invoked) {
   const outFlag = process.argv.indexOf("--out");
   const out = outFlag === -1 ? "" : process.argv[outFlag + 1];
   const files = process.argv.slice(2).filter((arg, index, all) => arg !== "--out" && all[index - 1] !== "--out");
@@ -117,4 +129,5 @@ else if (invoked) {
     process.exit(1);
   }
   writeMetrics(out, files.length ? mergeParts(files.map(linesOf)) : []);
+  writeFileSync(join(out, PUBLISH_FILE), `${publishDecision(files)}\n`, "utf8");
 }
