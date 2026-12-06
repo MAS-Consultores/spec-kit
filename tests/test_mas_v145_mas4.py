@@ -7,6 +7,8 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[1]
 REFERENCE = REPO / "presets" / "mas-stack-nestjs-react" / "reference"
 DEPS = REFERENCE / "scripts" / "check-new-deps.mjs"
@@ -84,7 +86,12 @@ def test_d27_02_metrics_publish_only_the_trusted_run() -> None:
         text = path.read_text(encoding="utf-8")
         assert "workflow_run:" in text
         assert f'workflows: ["{workflow}"]' in text
-        assert "branches: [main]" in text
+        if path.name == "harness-weekly.yml":
+            weekly = yaml.safe_load(text)
+            trigger = weekly.get("on", weekly.get(True))
+            assert set(trigger["workflow_run"]["branches"]) == {"main", "testing", "master"}
+        else:
+            assert "branches: [main]" in text
         assert "github.event.workflow_run.conclusion == 'success'" in text
         assert "github.event.workflow_run.event == 'push'" in text
         assert "github.event.workflow_run.head_branch == 'main'" in text

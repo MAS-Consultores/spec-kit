@@ -34,7 +34,8 @@ def test_d28_01_concurrency_cancels_except_publish() -> None:
         document, text = _load(name)
         if name in PUBLISH:
             assert "publish-metrics:" in text
-            assert "cancel-in-progress" not in text
+            assert "cancel-in-progress: true" not in text
+            assert document["concurrency"]["cancel-in-progress"] is False
             continue
         concurrency = document["concurrency"]
         assert concurrency["cancel-in-progress"] is True
@@ -86,7 +87,7 @@ def test_d28_05_docs_skip_and_push_is_light_and_pnpm_is_cached() -> None:
     assert "github.event_name == 'schedule'" in document["jobs"]["post-merge"]["if"]
     assert "github.event_name == 'pull_request'" in document["jobs"]["verify"]["if"]
     trigger = _trigger(document)
-    assert trigger["push"]["branches"] == ["testing", "main"]
+    assert set(trigger["push"]["branches"]) == {"testing", "main", "master"}
     assert "pull_request" in trigger
 
 
@@ -350,4 +351,5 @@ def test_d28_16_diff_coverage_keeps_every_shard_lcov() -> None:
     assert upload["with"]["name"] == "lcov-${{ matrix.shard }}"
     assert "merge-multiple: true" not in text
     measure = next(step for step in document["jobs"]["verify"]["steps"] if step.get("name") == "Medir la cobertura del diff")
-    assert "find lcov-shards" in measure["run"]
+    assert "merge-shard-lcov.mjs" in measure["run"]
+    assert "pattern: lcov-*" in text

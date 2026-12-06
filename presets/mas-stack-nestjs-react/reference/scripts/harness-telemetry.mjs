@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveSpecFeature } from "./lib/spec-feature.mjs";
 
 const RULE_RE = /"ruleId"\s*:\s*"([^"]+)"|([@a-z][\w/-]*)\s*$/i;
 
@@ -82,12 +83,17 @@ export function summarizeFindings(findings) {
   return { byRule, byFile, rules: Object.keys(byRule) };
 }
 
-export function buildRecord({ gate, ok, durationMs, rules, byRule, byFile, feature, phase, round }) {
+export function buildRecord({ gate, ok, durationMs, rules, byRule, byFile, feature, phase, round, branch, paths }) {
   const summary = byRule
     ? { byRule, byFile: byFile ?? {}, rules: rules ?? Object.keys(byRule) }
     : summarizeFindings((rules ?? []).map((rule) => ({ rule, file: "unknown" })));
+  const branchName = branch ?? (process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || "");
   return {
-    feature: feature || process.env.SPEC_FEATURE || "skeleton",
+    feature: feature || resolveSpecFeature({
+      explicit: process.env.SPEC_FEATURE || "",
+      branch: branchName,
+      paths: paths ?? [],
+    }),
     phase: phase || process.env.SPEC_PHASE || "verify",
     gate,
     ok: Boolean(ok),
@@ -169,6 +175,24 @@ function selfTest() {
     const again = buildRecord({ gate: "typecheck", ok: true, durationMs: 1, rules: [] });
     if (JSON.stringify(again).includes("JWT") || JSON.stringify(again).includes("nope")) {
       console.error("telemetry copied a secret");
+      process.exit(1);
+    }
+    const saved = process.env.SPEC_FEATURE;
+    delete process.env.SPEC_FEATURE;
+    const fromBranch = buildRecord({ gate: "lint", ok: true, durationMs: 1, rules: [], branch: "001-add-login" });
+    const fromSpec = buildRecord({
+      gate: "lint",
+      ok: true,
+      durationMs: 1,
+      rules: [],
+      branch: "testing",
+      paths: ["specs/002-fix-export/spec.md"],
+    });
+    const fallback = buildRecord({ gate: "lint", ok: true, durationMs: 1, rules: [], branch: "testing", paths: [] });
+    if (saved === undefined) delete process.env.SPEC_FEATURE;
+    else process.env.SPEC_FEATURE = saved;
+    if (fromBranch.feature !== "001-add-login" || fromSpec.feature !== "002-fix-export" || fallback.feature !== "skeleton") {
+      console.error("SPEC_FEATURE se deriva de la rama o del spec, y skeleton queda al final");
       process.exit(1);
     }
     console.log("harness-telemetry self-test ok");
