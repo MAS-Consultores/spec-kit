@@ -400,6 +400,17 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-15 | `unit` ejecutaba `node_modules` de Node 26.13.1 sin fijar esa versión | el mismo archivo: el job `unit` usa `actions/setup-node` con `.nvmrc` |
 | D28-16 | los shards de cobertura subían el mismo `lcov.info` y uno pisaba al otro | el mismo archivo: cada shard publica `lcov-${{ matrix.shard }}` y el agregador concatena todos los `lcov.info` |
 
+## Ramas de feature (v1.4.5-mas.6)
+
+Afecta a los seis stacks. El diagnóstico hablaba de D27-01..03; esos ids ya documentan la release mas.4, así que estos casos usan el siguiente id libre.
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| D28-17 | al volver a la base, la numeración solo miraba `specs/` y repetía `001` | `tests/test_mas_branch_sprawl.py`: `test_d28_17_number_counts_unmerged_feature_branches` y el gemelo de Python. El número también cuenta ramas `NNN-*` locales y remotas |
+| D28-18 | un re-run de `/speckit.specify` en la rama de la feature hacía `git checkout -b` otra vez | el mismo archivo: `test_d28_18_rerun_on_the_feature_branch_reuses_it` con `--reuse-current`. PowerShell usa `-ReuseCurrent` |
+| D28-19 | `finish-feature` inventaba `main` en el primer commit cuando la base era `testing`, `master` o `develop` | el mismo archivo: `test_d28_19_finish_feature_does_not_invent_main_on_a_testing_repo` (bash y, si hay `pwsh`, PowerShell) |
+| D28-20 | el hook `before_specify` de la extensión git creaba una segunda rama además de la de MAS | el mismo archivo: `test_d28_20_git_extension_branch_is_not_duplicated`. `speckit.specify.md` prohíbe volver a correr `create-new-feature-branch` y `--reuse-current` se queda en la rama `NNN-*` aunque `specs/` todavía no exista |
+
 ## Versiones probadas
 
 `specify init --stack nestjs-react` copia `pnpm-lock.yaml` y los `package.json` del esqueleto a `.specify/reference/`. Lo comprueba `test_reference_lockfile_is_what_init_installs`. El job `reference` hace `pnpm install --frozen-lockfile` sobre esa copia. Renovate solo actualiza el esqueleto (`renovate.json`); ese PR tiene que pasar este workflow. Así se cumple «última estable» sin resolver versiones en cada proyecto.

@@ -9,6 +9,7 @@ SHORT_NAME=""
 BRANCH_NUMBER=""
 USE_TIMESTAMP=false
 NUMBER_EXPLICIT=false
+REUSE_CURRENT=false
 ARGS=()
 i=1
 while [ $i -le $# ]; do
@@ -22,6 +23,9 @@ while [ $i -le $# ]; do
             ;;
         --allow-existing-branch)
             ALLOW_EXISTING=true
+            ;;
+        --reuse-current)
+            REUSE_CURRENT=true
             ;;
         --short-name)
             if [ $((i + 1)) -gt $# ]; then
@@ -57,12 +61,13 @@ while [ $i -le $# ]; do
             USE_TIMESTAMP=true
             ;;
         --help|-h)
-            echo "Usage: $0 [--json] [--dry-run] [--allow-existing-branch] [--short-name <name>] [--number N] [--timestamp] <feature_description>"
+            echo "Usage: $0 [--json] [--dry-run] [--allow-existing-branch] [--reuse-current] [--short-name <name>] [--number N] [--timestamp] <feature_description>"
             echo ""
             echo "Options:"
             echo "  --json              Output in JSON format"
             echo "  --dry-run           Compute feature name and paths without creating directories or files"
             echo "  --allow-existing-branch  Reuse an existing feature directory if it already exists"
+            echo "  --reuse-current     Stay on the current NNN-* branch instead of creating another"
             echo "  --short-name <name> Provide a custom short name (2-4 words) for the feature"
             echo "  --number N          Prefer a feature number (auto-corrected if its specs prefix exists)"
             echo "  --timestamp         Use timestamp prefix (YYYYMMDD-HHMMSS) instead of sequential numbering"
@@ -83,7 +88,7 @@ done
 
 FEATURE_DESCRIPTION="${ARGS[*]}"
 if [ -z "$FEATURE_DESCRIPTION" ]; then
-    echo "Usage: $0 [--json] [--dry-run] [--allow-existing-branch] [--short-name <name>] [--number N] [--timestamp] <feature_description>" >&2
+    echo "Usage: $0 [--json] [--dry-run] [--allow-existing-branch] [--reuse-current] [--short-name <name>] [--number N] [--timestamp] <feature_description>" >&2
     exit 1
 fi
 
@@ -282,6 +287,57 @@ if [ "$DRY_RUN" != true ]; then
     mkdir -p "$SPECS_DIR"
 fi
 
+# MAS: a re-run of /speckit.specify on the feature branch that already owns
+# specs/<branch>/ must not create another branch. Emit that feature and stop.
+# When the git extension already checked out NNN-* and specs/ is still missing,
+# keep that branch (FORCE_BRANCH) instead of allocating a second one.
+FORCE_BRANCH=""
+if [ "$REUSE_CURRENT" = true ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    CURRENT_BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+    if printf '%s\n' "$CURRENT_BRANCH" | grep -Eq '^[0-9]{3,}-'; then
+        CURRENT_NUM="$(printf '%s\n' "$CURRENT_BRANCH" | grep -Eo '^[0-9]+')"
+        if [ -d "$SPECS_DIR/$CURRENT_BRANCH" ]; then
+            if $JSON_MODE; then
+                printf '{"BRANCH_NAME":"%s","SPEC_FILE":"%s","FEATURE_NUM":"%s","REUSED":true}\n' "$(json_escape "$CURRENT_BRANCH")" "$(json_escape "$SPECS_DIR/$CURRENT_BRANCH/spec.md")" "$CURRENT_NUM"
+            else
+                echo "BRANCH_NAME: $CURRENT_BRANCH"
+            fi
+            exit 0
+        fi
+        FORCE_BRANCH="$CURRENT_BRANCH"
+    fi
+fi
+
+# MAS: unmerged feature branches are invisible in specs/ when the agent starts from the
+# base branch, so the next number also counts local and remote NNN-* branches.
+get_highest_from_git_branches() {
+    local highest=0 name number
+    git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo 0; return; }
+    while IFS= read -r name; do
+        name="${name#refs/heads/}"
+        name="${name#refs/remotes/*/}"
+        printf '%s\n' "$name" | grep -Eq '^[0-9]{3,}-' || continue
+        printf '%s\n' "$name" | grep -Eq '^[0-9]{8}-[0-9]{6}-' && continue
+        number=$(printf '%s\n' "$name" | grep -Eo '^[0-9]+')
+        is_feature_number_in_range "$number" || continue
+        number=$((10#$number))
+        [ "$number" -gt "$highest" ] && highest=$number
+    done < <(git for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null)
+    echo "$highest"
+}
+
+get_highest_feature_number() {
+    local a b
+    a=$(get_highest_from_specs "$SPECS_DIR")
+    # --dry-run keeps the historical contract: numbering looks only at specs/.
+    if [ "$DRY_RUN" = true ]; then
+        echo "$a"
+        return
+    fi
+    b=$(get_highest_from_git_branches)
+    if [ "$b" -gt "$a" ]; then echo "$b"; else echo "$a"; fi
+}
+
 # Function to generate branch name with stop word filtering and length filtering
 generate_branch_name() {
     local description="$1"
@@ -371,7 +427,7 @@ else
 
     # Determine branch number from existing feature directories
     if [ -z "$BRANCH_NUMBER" ]; then
-        HIGHEST=$(get_highest_from_specs "$SPECS_DIR")
+        HIGHEST=$(get_highest_feature_number)
         if [ "$HIGHEST" -eq "$MAX_FEATURE_NUMBER" ]; then
             echo "Error: feature number must be between 0 and $MAX_FEATURE_NUMBER, got '9223372036854775808'" >&2
             exit 1
@@ -394,7 +450,7 @@ else
 
         if [ "$SPEC_CONFLICT" = true ]; then
             REQUESTED_NUM="$FEATURE_NUM"
-            HIGHEST=$(get_highest_from_specs "$SPECS_DIR")
+            HIGHEST=$(get_highest_feature_number)
             BRANCH_NUMBER=$HIGHEST
             while true; do
                 if [ "$BRANCH_NUMBER" -eq "$MAX_FEATURE_NUMBER" ]; then
@@ -415,7 +471,15 @@ fi
 # Validate and truncate if necessary
 ORIGINAL_BRANCH_NAME="${FEATURE_NUM}-${BRANCH_SUFFIX}"
 BRANCH_NAME=$(fit_branch_name "$FEATURE_NUM" "$BRANCH_SUFFIX")
-if [ "$BRANCH_NAME" != "$ORIGINAL_BRANCH_NAME" ]; then
+if [ -n "$FORCE_BRANCH" ]; then
+    BRANCH_NAME="$FORCE_BRANCH"
+    if printf '%s\n' "$FORCE_BRANCH" | grep -Eq '^[0-9]{8}-[0-9]{6}-'; then
+        FEATURE_NUM="$(printf '%s\n' "$FORCE_BRANCH" | grep -Eo '^[0-9]{8}-[0-9]{6}')"
+    else
+        FEATURE_NUM="$(printf '%s\n' "$FORCE_BRANCH" | grep -Eo '^[0-9]+')"
+    fi
+fi
+if [ -z "$FORCE_BRANCH" ] && [ "$BRANCH_NAME" != "$ORIGINAL_BRANCH_NAME" ]; then
     >&2 echo "[specify] Warning: Branch name exceeded GitHub's 244-byte limit"
     >&2 echo "[specify] Original: $ORIGINAL_BRANCH_NAME ($(branch_byte_count "$ORIGINAL_BRANCH_NAME") bytes)"
     >&2 echo "[specify] Truncated to: $BRANCH_NAME ($(branch_byte_count "$BRANCH_NAME") bytes)"
