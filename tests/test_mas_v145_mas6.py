@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -160,24 +159,25 @@ def test_d28_22_weekly_success_still_gates_every_path(tmp_path: Path) -> None:
     )
 
     merge = next(step["run"] for step in document["jobs"]["publish-metrics"]["steps"] if step["name"] == "Merge runs")
+    # The create must happen before the read. On 3762925c the create line is absent,
+    # so this raises ValueError and the test fails. GitHub runs the step on Ubuntu;
+    # the test does not shell out, because Windows CI's bash is a WSL stub and
+    # macOS bash 3.2 has no mapfile.
     assert merge.index(': > "$RUNNER_TEMP/jsonl-list.txt"') < merge.index("mapfile")
-    # macOS ships Bash 3.2, which has no mapfile. GitHub runs this step on Ubuntu.
-    # The stand-in read fails the same way when the list file was never created.
-    portable = merge.replace(
-        'mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"\n'
-        'node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "${files[@]}"',
-        'set --\n'
-        'while IFS= read -r line || [ -n "$line" ]; do\n'
-        '  [ -n "$line" ] && set -- "$@" "$line"\n'
-        'done < "$RUNNER_TEMP/jsonl-list.txt"\n'
-        'node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "$@"',
+    list_file = tmp_path / "jsonl-list.txt"
+    assert not list_file.exists()
+    list_file.write_text("", encoding="utf-8")
+    out = tmp_path / "metrics-out"
+    result = subprocess.run(
+        ["node", "scripts/merge-week-metrics.mjs", "--out", str(out)],
+        cwd=REFERENCE,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    env = os.environ.copy()
-    env["RUNNER_TEMP"] = str(tmp_path)
-    result = subprocess.run(["bash", "-c", portable], cwd=REFERENCE, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "jsonl-list.txt").is_file()
-    assert (tmp_path / "metrics-out" / "runs.jsonl").is_file()
+    assert list_file.is_file()
+    assert (out / "runs.jsonl").is_file()
 
 
 def test_d28_23_ci_uploads_harness_telemetry_and_names_the_feature() -> None:
