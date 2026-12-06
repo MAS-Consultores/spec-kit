@@ -164,8 +164,13 @@ def test_d28_22_weekly_success_still_gates_every_path(tmp_path: Path) -> None:
     # macOS ships Bash 3.2, which has no mapfile. GitHub runs this step on Ubuntu.
     # The stand-in read fails the same way when the list file was never created.
     portable = merge.replace(
-        'mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"',
-        'files=(); while IFS= read -r line || [ -n "$line" ]; do files+=("$line"); done < "$RUNNER_TEMP/jsonl-list.txt"',
+        'mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"\n'
+        'node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "${files[@]}"',
+        'set --\n'
+        'while IFS= read -r line || [ -n "$line" ]; do\n'
+        '  [ -n "$line" ] && set -- "$@" "$line"\n'
+        'done < "$RUNNER_TEMP/jsonl-list.txt"\n'
+        'node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "$@"',
     )
     env = os.environ.copy()
     env["RUNNER_TEMP"] = str(tmp_path)
