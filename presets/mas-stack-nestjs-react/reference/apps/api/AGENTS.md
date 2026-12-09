@@ -35,6 +35,8 @@ Archivos con tipo real y tope: `mas/multipart-upload-limits` y `mas/no-client-fi
 No loguees secretos ni datos personales. El redact está en `.specify/memory/security-guidelines.md`.
 Argon2id, access token corto y refresh que rota.
 Login y recuperación llevan rate limit (`mas/require-throttle-sensitive`).
+El login usa `SensitiveThrottle("credentials")` (límite por IP `LOGIN_IP_THROTTLE_LIMIT`) y bloqueo por cuenta (`LOGIN_LOCKOUT_*`, mismo 401 exista o no la cuenta).
+Las tres cookies de sesión usan `__Host-` en producción, refresh incluido.
 `helmet()` al arrancar (`mas/require-helmet`). CORS solo si el browser llama al host de la API.
 Con el proxy de Vite, `CORS_ORIGIN` queda vacío. El resto: `.specify/memory/constitution.md`.
 

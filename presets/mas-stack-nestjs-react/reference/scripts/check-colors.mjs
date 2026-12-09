@@ -5,8 +5,9 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const tokenFile = join(root, "apps/web/src/index.css");
 const tokenText = readFileSync(tokenFile, "utf8");
 

@@ -45,7 +45,20 @@ function user(partial: Partial<AuthUserRecord> & Pick<AuthUserRecord, "passwordH
 }
 
 const jwt = new JwtService({ secret: accessSecret });
-const config = new ConfigService({ JWT_REFRESH_SECRET: refreshSecret });
+const config = new ConfigService({
+  JWT_REFRESH_SECRET: refreshSecret,
+  LOGIN_LOCKOUT_THRESHOLD: 5,
+  LOGIN_LOCKOUT_WINDOW_SECONDS: 900,
+  LOGIN_LOCKOUT_COOLDOWN_SECONDS: 900,
+});
+// Per-account lockout flows live in auth-lockout.service.spec.ts.
+
+/** Lockout half of the repository: no bucket, so nothing is locked and every write succeeds. */
+const noLockout = {
+  loginLockedUntil: () => Promise.resolve(null),
+  recordLoginFailure: () => Promise.resolve({ failures: 1, lockedUntil: null }),
+  clearLoginFailures: () => Promise.resolve(undefined),
+};
 const cookies = new SessionCookies(
   new ConfigService({ isCookieSecure: false, CSRF_SECRET: "test-csrf-secret-test-csrf-secret" }),
 );
@@ -62,7 +75,7 @@ const ids = {
 
 function serviceFor(record: AuthUserRecord | null): AuthService {
   return new AuthService(
-    { findUserByEmail: () => Promise.resolve(record) } as unknown as AuthRepository,
+    { ...noLockout, findUserByEmail: () => Promise.resolve(record) } as unknown as AuthRepository,
     jwt,
     config,
     clock,
@@ -118,6 +131,7 @@ describe("restricted session", () => {
     const passwordHash = await argon2.hash(knownPassword, { type: argon2.argon2id });
     const service = new AuthService(
       {
+        ...noLockout,
         findUserByEmail: () =>
           Promise.resolve(
             user({

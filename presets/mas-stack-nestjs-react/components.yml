@@ -80,12 +80,12 @@ components:
     name: csrf-csrf signed double submit
     category: security
     controls: [2]
-    tool: "csrf-csrf 4.1.0 (doubleCsrf with CSRF_SECRET), CsrfGuard also checks Sec-Fetch-Site and Origin"
+    tool: "csrf-csrf 4.1.0 (doubleCsrf with CSRF_SECRET), CsrfGuard also checks Sec-Fetch-Site and Origin, @Public() login included"
     why: "Control 2 and decision t35u: csrf-csrf is mandatory; a hand-made CSRF guard does not replace it."
     proof:
       kit_tests:
         - tests/test_mas_security_controls.py::test_d28_07_nest_reference_uses_csrf_csrf_passport_and_secure_cookies
-      project_test: "csrf.guard.spec.ts; e2e: mutation without token or cross-site is rejected"
+      project_test: "csrf.guard.spec.ts; e2e: mutation without token or cross-site is rejected, cross-site login included"
     evidence:
       - package: {manifest: apps/api/package.json, name: csrf-csrf}
       - contains: {path: "apps/api/src/**/*.ts", pattern: "doubleCsrf\\("}
@@ -135,7 +135,7 @@ components:
     name: SessionCookies with Secure and __Host-
     category: security
     controls: [6]
-    tool: "SessionCookies (modules/auth/session-cookies.service.ts): __Host-access_token, __Host-csrf_token, __Secure-refresh_token; COOKIE_SECURE=false only over local HTTP"
+    tool: "SessionCookies (modules/auth/session-cookies.service.ts): `__Host-access_token`, `__Host-refresh_token`, `__Host-csrf_token` (path=/, no Domain); COOKIE_SECURE=false only over local HTTP"
     why: "Control 6 (decision t35u): Secure + __Host- in production."
     proof:
       semgrep_rules: [mas-nest-cookie-without-flags]
@@ -153,12 +153,18 @@ components:
     name: "@nestjs/throttler on login and reset"
     category: security
     controls: [7]
-    tool: "@nestjs/throttler with shared storage plus per-account lockout"
-    why: "Control 7 (decision t35u): login throttling is mandatory in every stack."
+    tool: "@nestjs/throttler with shared storage, a per-IP credentials throttler on login (LOGIN_IP_THROTTLE_LIMIT) and a per-account lockout counter (LOGIN_LOCKOUT_THRESHOLD)"
+    why: "Control 7 (decision t35u): login throttling is mandatory in every stack, per IP and per account, not only the package."
     proof:
-      project_test: "e2e throttle: the attempt past the limit answers 429"
+      kit_tests:
+        - tests/test_mas_v145_mas7.py::test_d28_25_nest_throttler_requires_account_lockout
+      project_test: "e2e throttle: the attempt past the limit answers 429; auth-lockout.service.spec.ts and api.e2e.ts: the account locks after the threshold"
     evidence:
       - package: {manifest: apps/api/package.json, name: "@nestjs/throttler"}
+      - contains: {path: "apps/api/prisma/schema/*.prisma", pattern: "failed_login_count"}
+      - contains: {path: "apps/api/src/**/*.ts", pattern: "LOGIN_LOCKOUT_THRESHOLD"}
+      - contains: {path: .env.example, pattern: "^LOGIN_LOCKOUT_THRESHOLD="}
+      - contains: {path: .env.example, pattern: "^LOGIN_IP_THROTTLE_LIMIT="}
     docs:
       - file: presets/mas-stack-nestjs-react/templates/mas-stack-nestjs-react.md
         contains: "`@nestjs/throttler` en `/auth/login` y en el reset"

@@ -9,13 +9,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from tests.conftest import requires_bash
 
 from specify_cli.mas import SHARED_GLOBS, MAS_STACKS, get_mas_stack, render_hygiene_yml
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "presets" / "mas-core" / "scripts"
 PWSH = shutil.which("pwsh")
-FLAVORS = ["sh", pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
+FLAVORS = [pytest.param("sh", marks=requires_bash), pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
 PS_ARGS = {"--names": "-Names", "--added": "-Added", "--root": "-Root", "--config": "-Config", "--modified": "-Modified"}
 
 

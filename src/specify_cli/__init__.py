@@ -31,6 +31,7 @@ import os
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.align import Align
@@ -106,6 +107,9 @@ from .stack_skills import (
     resolve_stack_external_skills as resolve_stack_external_skills,
     write_external_skills_status as write_external_skills_status,
 )
+
+if TYPE_CHECKING:
+    from .kit_refresh import KitRefreshReport
 
 app = typer.Typer(
     name="specify",
@@ -423,7 +427,7 @@ SKILL_DESCRIPTIONS = {
 def install_mas_stack_presets(
     project_path: Path,
     mas_stack: MasStack,
-    report: "kit_refresh.KitRefreshReport | None" = None,
+    report: "KitRefreshReport | None" = None,
     *,
     previous_stack: str | None = None,
 ) -> None:
@@ -435,12 +439,11 @@ def install_mas_stack_presets(
     previous ``.specify/reference`` are refreshed when unmodified.
     """
     from .kit_refresh import (
-        discard_snapshot,
+        mark_changed_root_files,
         preset_differs,
-        refresh_skeleton_from_reference,
-        snapshot_tree,
+        replace_reference_skeleton,
+        snapshot_root_files,
     )
-    import shutil
     from .presets import PresetManager
 
     manager = PresetManager(project_path)
@@ -480,16 +483,7 @@ def install_mas_stack_presets(
             if alt.is_dir():
                 reference = alt
         if reference.is_dir():
-            dest = project_path / ".specify" / "reference"
-            previous = snapshot_tree(dest) if report is not None and report.active else None
-            try:
-                if dest.exists():
-                    shutil.rmtree(dest)
-                shutil.copytree(reference, dest)
-                if report is not None and report.active:
-                    refresh_skeleton_from_reference(project_path, previous, dest, report)
-            finally:
-                discard_snapshot(previous)
+            replace_reference_skeleton(project_path, reference, report)
 
     from .mas import install_conventional_commit_assets, install_hygiene_assets
     from .mas_testing import install_testing_kit
@@ -504,18 +498,11 @@ def install_mas_stack_presets(
         ".github/PROMOTION_TEMPLATE.md",
         ".gitignore",
     )
-    before = {
-        rel: (project_path / rel).read_bytes() if (project_path / rel).is_file() else None
-        for rel in kit_owned_root
-    }
+    before = snapshot_root_files(project_path, kit_owned_root)
     install_conventional_commit_assets(project_path, mas_stack, report=report)
     install_hygiene_assets(project_path, mas_stack, report=report, previous_stack=previous_stack)
     if report is not None and report.active:
-        for rel, old in before.items():
-            path = project_path / rel
-            new = path.read_bytes() if path.is_file() else None
-            if new is not None and new != old:
-                report.mark_updated(rel, "kit-owned" if old is not None else "added by the kit")
+        mark_changed_root_files(project_path, before, report)
     install_testing_kit(project_path, mas_stack, report=report)
 
 

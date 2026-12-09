@@ -18,7 +18,7 @@ in CI. Constitution principle XIII (template 1.6.0) makes it mandatory.
 
 A required tool that is missing, crashes, or cannot load its configuration fails
 the gate in every mode. `.specify/clean-baseline.txt` lists accepted findings,
-one per line, exactly as the gate prints them after `clean-code: `.
+one per line, exactly as the gate prints them after the `clean-code:` prefix.
 
 ## PHPMD rulesets
 

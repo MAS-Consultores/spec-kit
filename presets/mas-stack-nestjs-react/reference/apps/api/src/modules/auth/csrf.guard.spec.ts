@@ -37,6 +37,13 @@ function guard(isTokenValid: boolean, corsOrigin = ""): CsrfGuard {
   return new CsrfGuard(new Reflector(), cookies, new ConfigService({ CORS_ORIGIN: corsOrigin }));
 }
 
+const CROSS_SITE = { "sec-fetch-site": "cross-site" };
+const APP_ORIGIN = "https://app.example.test";
+
+function publicLogin(): { url: string; handler: Target } {
+  return { url: "/api/v1/auth/login", handler: marked(IS_PUBLIC) };
+}
+
 describe("CsrfGuard", () => {
   it("lets safe methods, public or @SkipCsrf() handlers and controllers, and non-http contexts through", () => {
     expect(guard(false).canActivate(context({ method: "GET" }))).toBe(true);
@@ -63,11 +70,45 @@ describe("CsrfGuard", () => {
     );
   });
 
+  it("rejects a cross-site POST to a @Public() handler such as login (login CSRF)", () => {
+    const login = publicLogin();
+    expect(() => guard(false).canActivate(context({ ...login, headers: CROSS_SITE }))).toThrow(
+      ForbiddenException,
+    );
+    expect(() => guard(true).canActivate(context({ ...login, controller: marked(IS_PUBLIC), headers: CROSS_SITE }))).toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it("lets a same-origin or header-less POST to a @Public() handler through without a csrf token", () => {
+    const login = publicLogin();
+    expect(guard(false).canActivate(context({ ...login, headers: { "sec-fetch-site": "same-origin" } }))).toBe(true);
+    expect(guard(false).canActivate(context({ ...login, headers: { "sec-fetch-site": "none" } }))).toBe(true);
+    expect(guard(false).canActivate(context(login))).toBe(true);
+  });
+
+  it("rejects a foreign Origin on a @Public() POST when CORS_ORIGIN is set", () => {
+    const direct = guard(false, APP_ORIGIN);
+    const login = publicLogin();
+    expect(() => direct.canActivate(context({ ...login, headers: { origin: "https://evil.example.test" } }))).toThrow(
+      ForbiddenException,
+    );
+    expect(direct.canActivate(context({ ...login, headers: { origin: APP_ORIGIN } }))).toBe(true);
+  });
+
+  it("keeps @SkipCsrf() as the Bearer exemption, even without Sec-Fetch-Site checks", () => {
+    expect(guard(false).canActivate(context({ handler: marked(SKIP_CSRF), headers: CROSS_SITE }))).toBe(true);
+  });
+
+  it("does not check the origin of safe methods on public handlers", () => {
+    expect(guard(false).canActivate(context({ method: "GET", handler: marked(IS_PUBLIC), headers: CROSS_SITE }))).toBe(true);
+  });
+
   it("rejects an Origin outside CORS_ORIGIN when the API is called directly", () => {
-    const direct = guard(true, "https://app.example.test");
+    const direct = guard(true, APP_ORIGIN);
     expect(() => direct.canActivate(context({ headers: { origin: "https://evil.example.test" } }))).toThrow(
       ForbiddenException,
     );
-    expect(direct.canActivate(context({ headers: { origin: "https://app.example.test" } }))).toBe(true);
+    expect(direct.canActivate(context({ headers: { origin: APP_ORIGIN } }))).toBe(true);
   });
 });

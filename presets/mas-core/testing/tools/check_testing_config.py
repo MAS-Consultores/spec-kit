@@ -365,6 +365,11 @@ def run(root: Path, node: str | None, runner: str, allow_visual: list[str]) -> R
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows pipes default to the locale code page (cp1252), which cannot encode the arrows
+    # and accents printed below; callers read this output as UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=".", help="raíz del proyecto (default: cwd)")
     parser.add_argument("--node", default=None, help="versión exacta de Node (default: .specify/testing/kit.json o 26.13.1)")

@@ -9,11 +9,12 @@ import sonarjs from "eslint-plugin-sonarjs";
 import tseslint from "typescript-eslint";
 import { restrictedImports } from "./eslint/package2-rules.js";
 import mas, { boundaryElements, boundaryRule, envAllowFiles } from "./eslint/mas-plugin.js";
+import { fileURLToPath } from "node:url";
 
 const oxlintOwnedOff =
   process.env[["HARNESS", "ESLINT", "FULL"].join("_")] === "1"
     ? []
-    : oxlint.buildFromOxlintConfigFile(new URL("./.oxlintrc.json", import.meta.url).pathname);
+    : oxlint.buildFromOxlintConfigFile(fileURLToPath(new URL("./.oxlintrc.json", import.meta.url)));
 
 export default tseslint.config(
   eslint.configs.recommended,

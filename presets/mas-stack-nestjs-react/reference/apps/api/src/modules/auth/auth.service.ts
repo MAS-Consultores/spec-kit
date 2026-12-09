@@ -5,8 +5,8 @@ import { JwtService } from "@nestjs/jwt";
 import { loginSchema } from "@demo/contracts/auth";
 import argon2 from "argon2";
 import type { Request, Response } from "express";
-import { configString } from "../../config/read.js";
-import { AuthRepository, type AuthUserRecord } from "./auth.repository.js";
+import { configNumber, configString } from "../../config/read.js";
+import { AuthRepository, type AuthUserRecord, type LoginLockoutPolicy } from "./auth.repository.js";
 import { SessionCookies } from "./session-cookies.service.js";
 import { businessScopes, refreshIssuedAfterPasswordChange } from "./session.token.js";
 import { emitAudit } from "../../logging/audit-log.js";
@@ -45,6 +45,16 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/**
+ * Per-account failure bucket. Keyed by the normalized email, not by the user id, so an
+ * unknown email is counted and locked exactly like a real one (same 401, same work).
+ */
+export function loginAccountKey(email: string): string {
+  return `login-account:${hashToken(email.trim().toLowerCase())}`;
+}
+
+const SECOND_MS = 1000;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -58,12 +68,25 @@ export class AuthService {
 
   async login(body: unknown, http: { req: Request; res: Response }, requestId = "unavailable"): Promise<{ csrfToken: string }> {
     const input = loginSchema.parse(body);
-    const user = await this.users.findUserByEmail(input.email);
+    const policy = this.lockoutPolicy();
+    const key = loginAccountKey(input.email);
+    const [user, lockedUntil] = await Promise.all([
+      this.users.findUserByEmail(input.email),
+      this.users.loginLockedUntil(key, policy.threshold),
+    ]);
+    // Argon2 runs on every path, locked accounts included, so timing does not tell them apart.
     const isValid = await this.verifyPresentedPassword(storedPasswordHash(user), input.password);
+    if (lockedUntil !== null) {
+      // A locked account answers like a wrong password and does not extend its own cooldown.
+      emitAudit({ actor: "anonymous", action: "login_failed", resource: "session", result: "denied", requestId, reason: "locked" });
+      throw new UnauthorizedException();
+    }
     if (user === null || loginRejected(user, isValid)) {
+      await this.users.recordLoginFailure({ key, userId: user?.id ?? null, policy });
       emitAudit({ actor: "anonymous", action: "login_failed", resource: "session", result: "denied", requestId });
       throw new UnauthorizedException();
     }
+    await this.users.clearLoginFailures(key, user.id);
     emitAudit({ actor: user.id, action: "login", resource: "session", result: "ok", requestId });
     return { csrfToken: await this.issue(http, user, this.ids.uuid()) };
   }
@@ -92,6 +115,14 @@ export class AuthService {
   async logout(userId: string, res: Response): Promise<void> {
     await this.users.revokeSessions(userId);
     this.cookies.clear(res);
+  }
+
+  private lockoutPolicy(): LoginLockoutPolicy {
+    return {
+      threshold: configNumber(this.config, "LOGIN_LOCKOUT_THRESHOLD"),
+      windowMs: configNumber(this.config, "LOGIN_LOCKOUT_WINDOW_SECONDS") * SECOND_MS,
+      cooldownMs: configNumber(this.config, "LOGIN_LOCKOUT_COOLDOWN_SECONDS") * SECOND_MS,
+    };
   }
 
   private async verifyPresentedPassword(hash: string | null, password: string): Promise<boolean> {

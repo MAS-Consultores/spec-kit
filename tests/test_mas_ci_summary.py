@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from tests.conftest import requires_bash
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "presets/mas-core/scripts/bash/ci-summary.sh"
@@ -37,6 +38,7 @@ def test_d33_01_script_is_mirrored_in_scripts_bash() -> None:
     assert (REPO / "scripts/bash/ci-summary.sh").read_text(encoding="utf-8") == SCRIPT.read_text(encoding="utf-8")
 
 
+@requires_bash
 def test_d33_02_report_renders_status_table_and_how_to_fix(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     gates = tmp_path / "gates.tsv"
@@ -68,6 +70,7 @@ def test_d33_02_report_renders_status_table_and_how_to_fix(tmp_path: Path) -> No
     assert "- **Instalación**: Revisa composer.lock" in text
 
 
+@requires_bash
 def test_d33_03_report_never_fails_and_passes_when_all_steps_pass(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     done = _run("report", "--titulo", "T", "--paso", "Uno::success::", "--paso", "Dos::success::", summary=summary)
@@ -80,6 +83,7 @@ def test_d33_03_report_never_fails_and_passes_when_all_steps_pass(tmp_path: Path
     assert "🚫" in summary.read_text(encoding="utf-8")
 
 
+@requires_bash
 def test_d33_04_cells_escape_pipes_and_newlines(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     gates = tmp_path / "gates.tsv"
@@ -89,6 +93,7 @@ def test_d33_04_cells_escape_pipes_and_newlines(tmp_path: Path) -> None:
     assert "| ❌ | Gate \\| raro | a \\| b segunda |" in text
 
 
+@requires_bash
 def test_d33_05_intro_only_writes_presentation(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     assert _run("intro", "--titulo", "🧪 Unitarios", "--que", "Corre PHPUnit.", "--porque", "Red barata.", summary=summary).returncode == 0
@@ -96,6 +101,7 @@ def test_d33_05_intro_only_writes_presentation(tmp_path: Path) -> None:
     assert "## 🧪 Unitarios" in text and "**Qué revisa:** Corre PHPUnit." in text and "| Estado |" not in text
 
 
+@requires_bash
 def test_d33_06_without_step_summary_the_report_goes_to_stdout() -> None:
     done = _run("report", "--titulo", "Solo stdout", "--paso", "Uno::success::")
     assert done.returncode == 0 and "## Solo stdout" in done.stdout
@@ -169,6 +175,7 @@ def test_d33_10_pr_hygiene_records_every_gate_and_exits_with_the_total() -> None
     assert "steps.static.outcome" in text
 
 
+@requires_bash
 def test_d33_11_pr_hygiene_gate_block_runs_all_gates_and_keeps_failing(tmp_path: Path) -> None:
     """The `gate ... || failed=1` pattern runs every gate, lists them all and still fails the step."""
     summary = tmp_path / "summary.md"
@@ -190,6 +197,7 @@ exit "${{failed}}"
     assert "| ❌ | Uno | uno |" in text and "| ✅ | Dos |" in text and "| ❌ | Tres | tres |" in text
 
 
+@requires_bash
 def test_d33_12_step_row_takes_the_reason_from_the_gate_with_the_same_label(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     gates = tmp_path / "gates.tsv"
@@ -212,6 +220,7 @@ def test_d33_12_step_row_takes_the_reason_from_the_gate_with_the_same_label(tmp_
     assert "- **Cobertura**: Agrega tests" in text, "el cómo arreglarlo viene del paso, no del gate"
 
 
+@requires_bash
 def test_d33_13_conventional_commits_lists_every_bad_message(tmp_path: Path) -> None:
     """Runs the real validation step of the template in a scratch repo: all messages are checked and the step still fails."""
     workflow = yaml.safe_load((REPO / "presets/mas-core/templates/ci/conventional-commits.yml").read_text(encoding="utf-8"))
@@ -245,6 +254,7 @@ def test_d33_13_conventional_commits_lists_every_bad_message(tmp_path: Path) -> 
     assert re.search(r"\| ✅ \| Commit [0-9a-f]{7}: feat\(x\): mensaje correcto \|", text)
 
 
+@requires_bash
 def test_d33_14_mentions_are_escaped_outside_code_spans(tmp_path: Path) -> None:
     """t61u: a bare @critical mentions a GitHub user; every text the script writes wraps it in backticks."""
     summary = tmp_path / "summary.md"
@@ -263,6 +273,7 @@ def test_d33_14_mentions_are_escaped_outside_code_spans(tmp_path: Path) -> None:
     assert not re.search(r"(?<![`\w])@\w", text), text
 
 
+@requires_bash
 def test_d33_15_preparation_rows_only_show_when_they_do_not_pass(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     _run("report", "--titulo", "T", "--paso", "~Instalación::success::x", "--paso", "Pruebas::success::", summary=summary)
@@ -273,6 +284,7 @@ def test_d33_15_preparation_rows_only_show_when_they_do_not_pass(tmp_path: Path)
     assert "| ❌ | Instalación |" in text and "~" not in text and "- **Instalación**: Revisa el lockfile" in text
 
 
+@requires_bash
 def test_d33_16_annex_goes_after_the_table_and_before_the_fixes(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     annex = tmp_path / "anexo.md"
@@ -324,6 +336,7 @@ def test_d33_18_mutation_job_uploads_the_report_and_embeds_the_annex() -> None:
     assert steps.index(upload) < len(steps) - 1
 
 
+@requires_bash
 def test_d33_19_runner_noise_is_not_shown_as_the_failure_reason(tmp_path: Path) -> None:
     summary = tmp_path / "summary.md"
     gates = tmp_path / "gates.tsv"

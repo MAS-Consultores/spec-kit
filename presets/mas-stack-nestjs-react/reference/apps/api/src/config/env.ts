@@ -4,6 +4,12 @@ import { z } from "zod";
 export const DEFAULT_LOG_FILE_RETENTION_DAYS = 14;
 
 const DEFAULT_LOGIN_THROTTLE_LIMIT = 1000;
+/** Requests per minute and client IP on credential routes (`SensitiveThrottle("credentials")`, the login). */
+const DEFAULT_LOGIN_IP_THROTTLE_LIMIT = 10;
+/** Failed logins per account inside the window that lock the account for the cooldown. */
+const DEFAULT_LOGIN_LOCKOUT_THRESHOLD = 5;
+const DEFAULT_LOGIN_LOCKOUT_WINDOW_SECONDS = 900;
+const DEFAULT_LOGIN_LOCKOUT_COOLDOWN_SECONDS = 900;
 
 export type AppEnv = {
   DATABASE_URL: string;
@@ -12,6 +18,10 @@ export type AppEnv = {
   CSRF_SECRET: string;
   isCookieSecure: boolean;
   LOGIN_THROTTLE_LIMIT: number;
+  LOGIN_IP_THROTTLE_LIMIT: number;
+  LOGIN_LOCKOUT_THRESHOLD: number;
+  LOGIN_LOCKOUT_WINDOW_SECONDS: number;
+  LOGIN_LOCKOUT_COOLDOWN_SECONDS: number;
   PORT: number;
   CORS_ORIGIN: string;
   TRUST_PROXY: string;
@@ -47,6 +57,15 @@ function optionalNumber(value: string | undefined, fallback: number, name: strin
   return parsed.data;
 }
 
+/** Like optionalNumber, but 0 is rejected: a lockout or a credential limit of 0 would turn the control off. */
+function optionalPositive(value: string | undefined, fallback: number, name: string): number {
+  const parsed = optionalNumber(value, fallback, name);
+  if (parsed < 1) {
+    throw new Error(`Invalid ${name}. Use a positive integer in the config module and .env.example.`);
+  }
+  return parsed;
+}
+
 /** Cookies are Secure (with the __Host- prefix) unless local HTTP development turns them off. */
 function optionalFlag(value: string | undefined, isOnByDefault: boolean, name: string): boolean {
   if (value === undefined || value.trim() === "") return isOnByDefault;
@@ -65,6 +84,10 @@ export function readAppEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const csrfSecret = source["CSRF_SECRET"];
   const cookieSecure = source["COOKIE_SECURE"];
   const throttle = source["LOGIN_THROTTLE_LIMIT"];
+  const ipThrottle = source["LOGIN_IP_THROTTLE_LIMIT"];
+  const lockoutThreshold = source["LOGIN_LOCKOUT_THRESHOLD"];
+  const lockoutWindow = source["LOGIN_LOCKOUT_WINDOW_SECONDS"];
+  const lockoutCooldown = source["LOGIN_LOCKOUT_COOLDOWN_SECONDS"];
   const port = source["PORT"];
   const corsOrigin = source["CORS_ORIGIN"];
   const trustProxy = source["TRUST_PROXY"];
@@ -79,6 +102,10 @@ export function readAppEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     CSRF_SECRET: requiredText(csrfSecret, "CSRF_SECRET"),
     isCookieSecure: optionalFlag(cookieSecure, true, "COOKIE_SECURE"),
     LOGIN_THROTTLE_LIMIT: optionalNumber(throttle, DEFAULT_LOGIN_THROTTLE_LIMIT, "LOGIN_THROTTLE_LIMIT"),
+    LOGIN_IP_THROTTLE_LIMIT: optionalPositive(ipThrottle, DEFAULT_LOGIN_IP_THROTTLE_LIMIT, "LOGIN_IP_THROTTLE_LIMIT"),
+    LOGIN_LOCKOUT_THRESHOLD: optionalPositive(lockoutThreshold, DEFAULT_LOGIN_LOCKOUT_THRESHOLD, "LOGIN_LOCKOUT_THRESHOLD"),
+    LOGIN_LOCKOUT_WINDOW_SECONDS: optionalPositive(lockoutWindow, DEFAULT_LOGIN_LOCKOUT_WINDOW_SECONDS, "LOGIN_LOCKOUT_WINDOW_SECONDS"),
+    LOGIN_LOCKOUT_COOLDOWN_SECONDS: optionalPositive(lockoutCooldown, DEFAULT_LOGIN_LOCKOUT_COOLDOWN_SECONDS, "LOGIN_LOCKOUT_COOLDOWN_SECONDS"),
     PORT: optionalNumber(port, 0, "PORT"),
     CORS_ORIGIN: typeof corsOrigin === "string" ? corsOrigin : "",
     TRUST_PROXY: typeof trustProxy === "string" ? trustProxy : "",

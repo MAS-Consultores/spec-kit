@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from specify_cli import app
 from specify_cli.mas import get_mas_stack, valid_stack_ids
+from tests.conftest import requires_bash
 from specify_cli.mas_testing import (
     GITHUB_RUNNER,
     GITIGNORE_HEADER,
@@ -561,6 +562,7 @@ def test_moodle_kit_runs_no_core_phpunit(stack_id):
     assert not (examples / "tests/integration").exists()
 
 
+@requires_bash
 @pytest.mark.parametrize("stack_id", ["moodle5-portal", "moodle5-plugin", "moodle3"])
 def test_moodle_behat_saves_no_screenshots(stack_id, tmp_path):
     """Behat runs without behat_faildump_path or --dump; no artifact uploads images or video."""
@@ -765,6 +767,7 @@ def test_cake_testing_kit_defaults_to_utf8mb4():
             assert re.search(r"\butf8(?!mb4)(_general_ci)?\b", text) is None, path
 
 
+@requires_bash
 def test_cake_serve_app_accepts_a_404_home(tmp_path: Path) -> None:
     """K11: with debug=0 the starter home is a 404; the health check still sees a live server."""
     import socket

@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from specify_cli import app
 from specify_cli.mas import MAS_STACKS, get_mas_stack
+from tests.conftest import requires_bash
 
 REPO = Path(__file__).resolve().parents[1]
 CORE = REPO / "presets" / "mas-core"
@@ -210,7 +211,16 @@ def _run(flavor: str, project: Path, env: dict[str, str], *args: str) -> subproc
     return subprocess.run(command, capture_output=True, text=True, env=env, check=False)
 
 
-FLAVORS = ["sh", pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
+# The fake tools are POSIX shell scripts: Windows PowerShell cannot run an extensionless script
+# ("%1 is not a valid Win32 application", "Cannot run a document in the middle of a pipeline").
+# The same scenarios run for the PowerShell script on Linux and macOS.
+_WIN_NO_POSIX_TOOLS = pytest.mark.skipif(
+    sys.platform == "win32", reason="fake tools are POSIX shell scripts that PowerShell cannot run on Windows"
+)
+FLAVORS = [
+    pytest.param("sh", marks=requires_bash),
+    pytest.param("ps", marks=[pytest.mark.skipif(PWSH is None, reason="pwsh no está"), _WIN_NO_POSIX_TOOLS]),
+]
 
 
 @pytest.mark.parametrize("flavor", FLAVORS)
@@ -372,6 +382,7 @@ def test_d29_12_nest_reference_has_no_blocking_security_findings() -> None:
     assert {r["check_id"].rsplit(".", 1)[-1] for r in results} <= {"mas-nest-public-endpoint"}
 
 
+@requires_bash
 def test_d29_13_cake_env_generates_salt_and_seed_when_unset(tmp_path: Path) -> None:
     """CI gets per-run Security.salt / cipherSeed from cake-env.sh, never a literal."""
     project = tmp_path / "cake"

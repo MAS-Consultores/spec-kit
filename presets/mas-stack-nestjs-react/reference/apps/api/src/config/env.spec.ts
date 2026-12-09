@@ -22,4 +22,18 @@ describe("readAppEnv", () => {
   it("rejects a COOKIE_SECURE value that is not a flag", () => {
     expect(() => readAppEnv({ ...base, COOKIE_SECURE: "yes" })).toThrow(/Invalid COOKIE_SECURE/);
   });
+
+  it("ships the login lockout and the credential IP limit on by default", () => {
+    const env = readAppEnv(base);
+    expect(env.LOGIN_IP_THROTTLE_LIMIT).toBe(10);
+    expect(env.LOGIN_LOCKOUT_THRESHOLD).toBe(5);
+    expect(env.LOGIN_LOCKOUT_WINDOW_SECONDS).toBe(900);
+    expect(env.LOGIN_LOCKOUT_COOLDOWN_SECONDS).toBe(900);
+    expect(readAppEnv({ ...base, LOGIN_LOCKOUT_THRESHOLD: "3" }).LOGIN_LOCKOUT_THRESHOLD).toBe(3);
+  });
+
+  it("rejects a lockout or credential limit of 0, which would turn the control off", () => {
+    expect(() => readAppEnv({ ...base, LOGIN_LOCKOUT_THRESHOLD: "0" })).toThrow(/Invalid LOGIN_LOCKOUT_THRESHOLD/);
+    expect(() => readAppEnv({ ...base, LOGIN_IP_THROTTLE_LIMIT: "0" })).toThrow(/Invalid LOGIN_IP_THROTTLE_LIMIT/);
+  });
 });

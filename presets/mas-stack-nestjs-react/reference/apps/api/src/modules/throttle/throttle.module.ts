@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { configNumber } from "../../config/read.js";
 import { PlatformModule } from "../platform/index.js";
 import { PrismaModule } from "../prisma/index.js";
+import { CREDENTIALS_THROTTLER, sensitiveKind } from "./sensitive.decorators.js";
 import { DbThrottlerStorage } from "./throttle.service.js";
 import { ThrottleRepository } from "./throttle.repository.js";
 
@@ -27,6 +28,13 @@ class ThrottleStorageModule {}
             name: "default",
             ttl: 60_000,
             limit: configNumber(config, "LOGIN_THROTTLE_LIMIT"),
+          },
+          {
+            // Per client IP, only on SensitiveThrottle("credentials") routes (POST /auth/login).
+            name: CREDENTIALS_THROTTLER,
+            ttl: 60_000,
+            limit: configNumber(config, "LOGIN_IP_THROTTLE_LIMIT"),
+            skipIf: (context) => sensitiveKind(context) !== "credentials",
           },
         ],
         storage,

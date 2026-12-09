@@ -338,6 +338,45 @@ def discard_snapshot(path: Path | None) -> None:
         shutil.rmtree(path.parent, ignore_errors=True)
 
 
+def replace_reference_skeleton(
+    project_root: Path,
+    reference: Path,
+    report: KitRefreshReport | None,
+) -> None:
+    """Replace ``.specify/reference`` with the bundled skeleton and refresh the root tooling files."""
+    dest = project_root / ".specify" / "reference"
+    previous = snapshot_tree(dest) if report is not None and report.active else None
+    try:
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(reference, dest)
+        if report is not None and report.active:
+            refresh_skeleton_from_reference(project_root, previous, dest, report)
+    finally:
+        discard_snapshot(previous)
+
+
+def snapshot_root_files(project_root: Path, rels: Iterable[str]) -> dict[str, bytes | None]:
+    """Bytes of each root file the kit owns (``None`` when it does not exist yet)."""
+    return {
+        rel: (project_root / rel).read_bytes() if (project_root / rel).is_file() else None
+        for rel in rels
+    }
+
+
+def mark_changed_root_files(
+    project_root: Path,
+    before: dict[str, bytes | None],
+    report: KitRefreshReport,
+) -> None:
+    """Report the root files whose bytes changed since :func:`snapshot_root_files`."""
+    for rel, old in before.items():
+        path = project_root / rel
+        new = path.read_bytes() if path.is_file() else None
+        if new is not None and new != old:
+            report.mark_updated(rel, "kit-owned" if old is not None else "added by the kit")
+
+
 def stale_presets(project_root: Path, preset_ids: Iterable[str]) -> list[str]:
     """Installed presets that still differ from the bundled ones."""
     from ._assets import _locate_bundled_preset

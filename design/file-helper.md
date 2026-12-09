@@ -503,8 +503,17 @@ locally traceable `pathlib` receivers; method names alone do not establish
 filesystem I/O.
 This is not runtime enforcement or whole-program type inference.
 
-Only three modules are exempt: `file_helper.py` implements the primitives,
-`_file_handles.py` provides native filesystem operations, `_file_policy.py`
-establishes trusted roots and bootstraps policy. The deny-mode policy for
-`integration_state.py` does not exempt it from this guard. Existing direct calls
-elsewhere are not exempt when their call sites change.
+Three modules are exempt as low-level boundaries: `file_helper.py` implements
+the primitives, `_file_handles.py` provides native filesystem operations,
+`_file_policy.py` establishes trusted roots and bootstraps policy. The deny-mode
+policy for `integration_state.py` does not exempt it from this guard. Existing
+direct calls elsewhere are not exempt when their call sites change.
+
+The MAS kit installers (`kit_refresh.py`, `mas.py`, `mas_components.py`,
+`mas_testing.py`) are listed explicitly in `LOW_LEVEL_BOUNDARY_ALLOWLIST`. They
+copy, compare and refresh kit files across a whole user project, keeping
+files the project changed and comparing bytes ignoring CRLF, so they do not fit
+the single trusted root that `FileHelper` anchors. New code outside these four
+modules, including the MAS wiring in `__init__.py`, still goes through
+`FileHelper` or calls into them. Migrating the installers to `FileHelper`
+remains open work; removing an entry from the allowlist is how it is tracked.

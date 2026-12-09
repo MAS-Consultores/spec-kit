@@ -15,6 +15,9 @@ import type { SessionRequest } from "./session.token.js";
 /**
  * Cookie mutations need the csrf-csrf double-submit token and must not come from another site.
  * With the Vite proxy (`CORS_ORIGIN` empty) the browser's `Sec-Fetch-Site` is the origin check.
+ * The cross-site check runs before the `@Public()` shortcut: login is public and writes the session
+ * cookies, so a cross-site form POST must not plant a session (login CSRF). A public handler only
+ * skips the token check, because it has no session token yet. `@SkipCsrf()` is the Bearer exemption.
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
@@ -33,11 +36,15 @@ export class CsrfGuard implements CanActivate {
   }
 
   canActivate(context: ExecutionContext): boolean {
-    const request = guardedRequest(this.reflector, context);
-    if (request === null || hasHandlerFlag(this.reflector, context, SKIP_CSRF) || this.safeMethods.has(request.method)) {
+    if (context.getType<string>() !== "http" || hasHandlerFlag(this.reflector, context, SKIP_CSRF)) {
       return true;
     }
-    if (this.crossSite(request) || !this.cookies.csrfValid(request)) throw new ForbiddenException();
+    const request = context.switchToHttp().getRequest<SessionRequest>();
+    if (this.safeMethods.has(request.method)) return true;
+    if (this.crossSite(request)) throw new ForbiddenException();
+    // @Public() (login, refresh): no session token to bind the csrf-csrf token to yet.
+    if (guardedRequest(this.reflector, context) === null) return true;
+    if (!this.cookies.csrfValid(request)) throw new ForbiddenException();
     return true;
   }
 

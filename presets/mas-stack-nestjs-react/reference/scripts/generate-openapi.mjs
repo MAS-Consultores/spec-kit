@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const target = join(root, "apps/api/openapi.json");
 const client = join(root, "packages/contracts/src/client.ts");
 const build = spawnSync("pnpm", ["--filter", "@demo/contracts", "exec", "tsc", "-p", "tsconfig.json"], {

@@ -13,14 +13,18 @@ import { PrismaClient } from "../src/generated/prisma/client.js";
 import { AppModule } from "../src/app.module.js";
 import { headerLines } from "../src/http.js";
 import { CSRF_HEADER, sessionCookieNames } from "../src/modules/auth/session-cookies.service.js";
+import { fileURLToPath } from "node:url";
 
 process.env["JWT_ACCESS_SECRET"] ??= "test-access-secret-test-access";
 process.env["JWT_REFRESH_SECRET"] ??= "test-refresh-secret-test-refresh";
 process.env["CSRF_SECRET"] ??= "test-csrf-secret-test-csrf-secret";
 process.env["COOKIE_SECURE"] = "true";
 process.env["LOGIN_THROTTLE_LIMIT"] = "1000";
+process.env["LOGIN_IP_THROTTLE_LIMIT"] = "1000";
+process.env["LOGIN_LOCKOUT_THRESHOLD"] = "5";
 
 const actor = "refresh@infra.test";
+const lockedActor = "lockout@infra.test";
 const password = "rotation-secret";
 
 function cookie(res: request.Response, name: string): string {
@@ -45,23 +49,32 @@ async function boot(): Promise<INestApplication> {
   return app;
 }
 
-async function ensureActor(): Promise<void> {
+function seedClient(): PrismaClient {
   const url = process.env["SEED_DATABASE_URL"];
   if (url === undefined || url.length === 0) {
     throw new Error("SEED_DATABASE_URL is required");
   }
-  const prisma = new PrismaClient({ adapter: new PrismaPg(new pg.Pool({ connectionString: url })) });
+  return new PrismaClient({ adapter: new PrismaPg(new pg.Pool({ connectionString: url })) });
+}
+
+async function ensureActor(): Promise<void> {
+  const prisma = seedClient();
   const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-  await prisma.user.upsert({
-    where: { email: actor },
-    update: { passwordHash, deletedAt: null },
-    create: { email: actor, passwordHash },
-  });
+  for (const email of [actor, lockedActor]) {
+    await prisma.user.upsert({
+      where: { email },
+      update: { passwordHash, deletedAt: null, failedLoginCount: 0, lockedUntil: null },
+      create: { email, passwordHash },
+    });
+  }
   await prisma.$disconnect();
 }
 
 const names = sessionCookieNames(true);
 const LOGOUT = "/api/v1/auth/logout";
+const LOGIN = "/api/v1/auth/login";
+const SEC_FETCH_SITE = "Sec-Fetch-Site";
+const WRONG_PASSWORD = "not-the-password";
 const COOKIE = "Cookie";
 const ME = "/api/v1/auth/me";
 
@@ -76,7 +89,7 @@ function jar(res: request.Response, ...cookieNames: string[]): string[] {
 }
 
 async function signIn(app: INestApplication): Promise<request.Response> {
-  const login = await request(server(app)).post("/api/v1/auth/login").send({ email: actor, password });
+  const login = await request(server(app)).post(LOGIN).send({ email: actor, password });
   expect(login.status).toBe(201);
   return login;
 }
@@ -116,8 +129,56 @@ async function assertProductionCookies(app: INestApplication): Promise<void> {
     expect(line).toMatch(/; SameSite=Lax/i);
     expect(line).not.toMatch(/; Domain=/i);
   }
-  expect(names.access.startsWith("__Host-")).toBe(true);
-  expect(names.csrf.startsWith("__Host-")).toBe(true);
+  for (const name of [names.access, names.refresh, names.csrf]) {
+    expect(name.startsWith("__Host-")).toBe(true);
+    const line = lines.find((item) => item.startsWith(`${name}=`)) ?? "";
+    expect(line).toMatch(/; Path=\/(;|$)/i);
+  }
+  // The pre-mas.7 refresh cookie at /api/v1/auth is expired, so it cannot shadow the new one.
+  const legacy = lines.find((item) => item.startsWith("__Secure-refresh_token=")) ?? "";
+  expect(legacy).toMatch(/; Path=\/api\/v1\/auth/i);
+  expect(legacy).toMatch(/Expires=Thu, 01 Jan 1970/i);
+}
+
+async function assertLoginCsrf(app: INestApplication): Promise<void> {
+  const crossSite = await request(server(app))
+    .post(LOGIN)
+    .set(SEC_FETCH_SITE, "cross-site")
+    .send({ email: actor, password });
+  expect(crossSite.status).toBe(403);
+  expect(headerLines(crossSite.headers["set-cookie"]).some((line) => line.startsWith(`${names.access}=`))).toBe(false);
+  const sameOrigin = await request(server(app))
+    .post(LOGIN)
+    .set(SEC_FETCH_SITE, "same-origin")
+    .send({ email: actor, password });
+  expect(sameOrigin.status).toBe(201);
+}
+
+async function attemptLogin(app: INestApplication, email: string, secret: string): Promise<request.Response> {
+  return request(server(app)).post(LOGIN).send({ email, password: secret });
+}
+
+async function assertAccountLockout(app: INestApplication): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    expect((await attemptLogin(app, lockedActor, WRONG_PASSWORD)).status).toBe(401);
+  }
+  const prisma = seedClient();
+  const row = await prisma.user.findUnique({ where: { email: lockedActor } });
+  await prisma.$disconnect();
+  expect(row?.failedLoginCount).toBe(5);
+  expect(row?.lockedUntil?.getTime() ?? 0).toBeGreaterThan(Date.now());
+  const locked = await attemptLogin(app, lockedActor, password);
+  const unknown = await attemptLogin(app, "nobody@infra.test", WRONG_PASSWORD);
+  expect(locked.status).toBe(401);
+  const unknownBody = unknown.body as { code: string; message: string };
+  expect(locked.body).toMatchObject({ code: unknownBody.code, message: unknownBody.message });
+  // Another account is not affected, and a success resets its counter.
+  expect((await attemptLogin(app, actor, WRONG_PASSWORD)).status).toBe(401);
+  expect((await attemptLogin(app, actor, password)).status).toBe(201);
+  const again = seedClient();
+  const reset = await again.user.findUnique({ where: { email: actor } });
+  await again.$disconnect();
+  expect(reset?.failedLoginCount).toBe(0);
 }
 
 async function assertCsrfDenials(app: INestApplication): Promise<void> {
@@ -135,7 +196,7 @@ async function assertCsrfDenials(app: INestApplication): Promise<void> {
     .post(LOGOUT)
     .set(COOKIE, session)
     .set(CSRF_HEADER, token)
-    .set("Sec-Fetch-Site", "cross-site");
+    .set(SEC_FETCH_SITE, "cross-site");
   expect(crossSite.status).toBe(403);
   const still = await request(server(app)).get(ME).set(COOKIE, session);
   expect(still.status).toBe(200);
@@ -145,12 +206,12 @@ describe("api", () => {
   let app: INestApplication;
   beforeAll(async () => {
     execFileSync("node", ["scripts/truncate-e2e.mjs"], {
-      cwd: new URL("../../..", import.meta.url).pathname,
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       stdio: "inherit",
       env: process.env,
     });
     execFileSync("pnpm", ["--filter", "@demo/api", "exec", "prisma", "db", "seed"], {
-      cwd: new URL("../../..", import.meta.url).pathname,
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       stdio: "inherit",
       env: {
         ...process.env,
@@ -199,5 +260,13 @@ describe("api", () => {
 
   it("rejects a mutation without the csrf header, without the csrf cookie, or from another site", async () => {
     await assertCsrfDenials(app);
+  });
+
+  it("rejects a cross-site login without setting session cookies (login CSRF)", async () => {
+    await assertLoginCsrf(app);
+  });
+
+  it("locks an account after 5 failed logins with the same 401 an unknown email gets", async () => {
+    await assertAccountLockout(app);
   });
 });

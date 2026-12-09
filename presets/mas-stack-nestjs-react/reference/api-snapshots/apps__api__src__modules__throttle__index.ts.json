@@ -1,4 +1,5 @@
 [
   "SensitiveThrottle",
-  "ThrottleModule"
+  "ThrottleModule",
+  "sensitiveKind"
 ]

@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("..", import.meta.url);
 function walk(dir, acc = []) {
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === "dist" || name === "generated") continue;
+    // .specify holds kit metadata, including its own components.json (the mandatory
+    // component registry), which is not a shadcn configuration.
+    if (name === "node_modules" || name === "dist" || name === "generated" || name === ".specify") continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, acc);
     else acc.push(path);
@@ -12,7 +15,8 @@ function walk(dir, acc = []) {
   return acc;
 }
 const failures = [];
-const files = walk(new URL(root).pathname);
+// fileURLToPath, not URL.pathname: pathname keeps %20 and gives /C:/... on Windows.
+const files = walk(fileURLToPath(root));
 for (const file of files) {
   if (file.includes(`${join("src", "src")}`)) failures.push(`invalid path ${file}`);
   if (!file.endsWith(".ts") && !file.endsWith(".tsx") && !file.endsWith(".json")) continue;

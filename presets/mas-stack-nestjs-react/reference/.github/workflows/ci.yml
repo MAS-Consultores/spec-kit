@@ -388,6 +388,7 @@ jobs:
           CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
           COOKIE_SECURE: "false"
           LOGIN_THROTTLE_LIMIT: "1000"
+          LOGIN_IP_THROTTLE_LIMIT: "1000"
           MCP_ENABLED: "true"
         run: |
           set -euo pipefail

@@ -185,7 +185,7 @@ def test_d28_07_nest_reference_uses_csrf_csrf_passport_and_secure_cookies() -> N
     cookies = (auth / "session-cookies.service.ts").read_text(encoding="utf-8")
     assert "doubleCsrf(" in cookies
     assert '"__Host-access_token"' in cookies and '"__Host-csrf_token"' in cookies
-    assert '"__Secure-refresh_token"' in cookies
+    assert '"__Host-refresh_token"' in cookies  # D28-26: refresh is __Host- too, path=/
     assert "secure: this.isSecure" in cookies and "httpOnly: true" in cookies
     guard = (auth / "jwt-auth.guard.ts").read_text(encoding="utf-8")
     assert 'extends AuthGuard("jwt")' in guard

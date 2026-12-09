@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const snippets = ["panel-card", "section-label", "<h5", "text-muted", "<hr", "my-4", "badge", "switch"];
 const properties = [
@@ -29,7 +30,7 @@ function problems(dir) {
   return found;
 }
 
-const root = new URL("./settings-card-fixtures/", import.meta.url).pathname;
+const root = fileURLToPath(new URL("./settings-card-fixtures/", import.meta.url));
 const cases = [
   { dir: "pass", ok: true },
   { dir: "missing-hr", ok: false, includes: "missing structure <hr" },

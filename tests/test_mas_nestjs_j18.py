@@ -89,4 +89,3 @@ def test_j18_api_e2e_collects_feature_specs() -> None:
     assert "test/mcp.e2e.ts" in scripts["test:mcp"]
     config = (REFERENCE / "apps" / "api" / "vitest.e2e.ts").read_text(encoding="utf-8")
     assert 'include: ["test/**/*.e2e.ts"]' in config
-

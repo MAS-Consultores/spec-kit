@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,8 @@ import yaml
 from typer.testing import CliRunner
 
 from specify_cli import app
-from specify_cli.mas import MAS_STACKS, get_mas_stack, render_hygiene_yml
+from specify_cli.mas import get_mas_stack, render_hygiene_yml
+from tests.conftest import requires_bash
 
 REPO = Path(__file__).resolve().parents[1]
 PRESETS = REPO / "presets"
@@ -22,7 +24,18 @@ CORE = PRESETS / "mas-core"
 BASH = CORE / "scripts" / "bash" / "check-static.sh"
 PS1 = CORE / "scripts" / "powershell" / "check-static.ps1"
 PWSH = shutil.which("pwsh")
-FLAVORS = ["sh", pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
+# The fake tools are POSIX shell scripts: Windows PowerShell cannot run an extensionless script
+# ("%1 is not a valid Win32 application", "Cannot run a document in the middle of a pipeline").
+# The same scenarios run for the PowerShell script on Linux and macOS.
+_WIN_NO_POSIX_TOOLS = pytest.mark.skipif(
+    sys.platform == "win32", reason="fake tools are POSIX shell scripts that PowerShell cannot run on Windows"
+)
+FLAVORS = [pytest.param("sh", marks=requires_bash), pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
+# Scenarios whose fake tools (phpcs, phpstan, tsc) are shell scripts.
+FAKE_TOOL_FLAVORS = [
+    pytest.param("sh", marks=requires_bash),
+    pytest.param("ps", marks=[pytest.mark.skipif(PWSH is None, reason="pwsh no está"), _WIN_NO_POSIX_TOOLS]),
+]
 NEST_REFERENCE = PRESETS / "mas-stack-nestjs-react" / "reference"
 EXPECTED_GATES = {
     "cakephp2-mysql": ("phpcs",),
@@ -67,6 +80,7 @@ def _diff_adding(path: str, first: int, lines: list[str], new_file: bool = False
 # --- configuration ---------------------------------------------------------
 
 
+@requires_bash
 def test_d31_01_hygiene_yml_lists_static_gates_per_stack(tmp_path: Path) -> None:
     for stack, gates in EXPECTED_GATES.items():
         assert get_mas_stack(stack).static_gates == gates, stack
@@ -93,7 +107,7 @@ exit 2
 """
 
 
-@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("flavor", FAKE_TOOL_FLAVORS)
 def test_d31_02_phpcs_counts_only_added_lines(tmp_path: Path, flavor: str) -> None:
     project = _project(tmp_path, "cakephp2-mysql")
     (project / ".specify" / "templates" / "phpcs.xml").write_text("<ruleset name='x'/>", encoding="utf-8", newline="\n")
@@ -126,7 +140,7 @@ def test_d31_02_phpcs_counts_only_added_lines(tmp_path: Path, flavor: str) -> No
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("flavor", FAKE_TOOL_FLAVORS)
 def test_d31_02b_phpcs4_exit_3_counts_findings(tmp_path: Path, flavor: str) -> None:
     """K10: phpcs 4 exits 3 when a file has fixable and non-fixable findings; that is findings, not a crash."""
     project = _project(tmp_path, "moodle5-plugin")
@@ -210,7 +224,7 @@ def _laravel(tmp_path: Path, level: str = "6", phpstan: str = FAKE_PHPSTAN_OK) -
     return project
 
 
-@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("flavor", FAKE_TOOL_FLAVORS)
 def test_d31_04_larastan_level_and_baseline_only_shrinks(tmp_path: Path, flavor: str) -> None:
     project = _laravel(tmp_path / "ok")
     assert "larastan ok (level 6)" in _run(flavor, project, "--only", "larastan").stdout
@@ -250,7 +264,7 @@ def test_d31_04_larastan_level_and_baseline_only_shrinks(tmp_path: Path, flavor:
 # --- tsc -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("flavor", FAKE_TOOL_FLAVORS)
 def test_d31_05_tsc_gate(tmp_path: Path, flavor: str) -> None:
     project = _project(tmp_path, "laravel-inertia-react")
     (project / "tsconfig.json").write_text("{}", encoding="utf-8", newline="\n")
@@ -266,7 +280,7 @@ def test_d31_05_tsc_gate(tmp_path: Path, flavor: str) -> None:
     assert "falta tsconfig.json" in _run(flavor, project, "--only", "tsc").stderr
 
 
-@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("flavor", FAKE_TOOL_FLAVORS)
 def test_d31_05b_tsc_errors_outside_the_change_are_inherited(tmp_path: Path, flavor: str) -> None:
     """K3: with --names, a starter error in an untouched file informs; one in a changed file blocks."""
     project = _project(tmp_path, "laravel-inertia-react")
@@ -308,6 +322,7 @@ def test_d31_06_a_missing_tool_fails_the_gate(tmp_path: Path, flavor: str) -> No
     assert run.returncode == 0 and "sin archivos PHP" in run.stdout
 
 
+@requires_bash
 @pytest.mark.skipif(PWSH is None, reason="pwsh no está")
 def test_d31_07_sh_and_ps1_print_the_same_summary(tmp_path: Path) -> None:
     project = _laravel(tmp_path, phpstan=FAKE_PHPSTAN_ERRORS)
@@ -374,6 +389,7 @@ def _kit_scripts_step(workflow: Path, job: str) -> str:
     return next(s["run"] for s in data["jobs"][job]["steps"] if s.get("name", "").startswith("Kit scripts"))
 
 
+@requires_bash
 def test_d31_10_security_workflow_falls_back_to_the_preset_scripts(tmp_path: Path) -> None:
     """A --script ps project has no .specify/scripts/bash: security.yml uses the mas-core preset copy."""
     core_step = _kit_scripts_step(CORE / "templates" / "ci" / "security.yml", "security")

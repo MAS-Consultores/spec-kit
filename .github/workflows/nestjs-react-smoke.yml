@@ -507,6 +507,7 @@ jobs:
           JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
           CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
           LOGIN_THROTTLE_LIMIT: "1000"
+          LOGIN_IP_THROTTLE_LIMIT: "1000"
           MCP_ENABLED: "true"
         run: |
           set -euo pipefail
@@ -734,6 +735,7 @@ jobs:
           JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
           CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
           LOGIN_THROTTLE_LIMIT: "1000"
+          LOGIN_IP_THROTTLE_LIMIT: "1000"
           MCP_ENABLED: "true"
         run: |
           set -euo pipefail

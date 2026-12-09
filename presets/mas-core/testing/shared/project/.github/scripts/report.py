@@ -364,6 +364,11 @@ def render(args: argparse.Namespace, stats: dict, warnings: list[tuple[str, str]
 
 
 def main() -> int:
+    # Windows pipes default to the locale code page (cp1252), which cannot encode the arrows
+    # and accents printed below; callers read this output as UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = parse_args()
     stats = empty_stats()
     for raw in args.junit:

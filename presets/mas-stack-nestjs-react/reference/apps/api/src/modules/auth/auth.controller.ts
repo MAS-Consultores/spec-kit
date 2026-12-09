@@ -12,7 +12,7 @@ export class AuthController {
 
   @Public()
   @Post("login")
-  @SensitiveThrottle()
+  @SensitiveThrottle("credentials")
   @Audit("auth.login")
   login(
     @Body() body: unknown,

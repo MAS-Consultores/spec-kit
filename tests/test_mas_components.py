@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 from typer.testing import CliRunner
+from tests.conftest import requires_bash
 
 from specify_cli import app
 from specify_cli.mas import MAS_STACKS, get_mas_stack, render_hygiene_yml
@@ -30,7 +31,7 @@ BASH = CORE / "scripts" / "bash" / "check-components.sh"
 PS1 = CORE / "scripts" / "powershell" / "check-components.ps1"
 PWSH = shutil.which("pwsh")
 NEST_REFERENCE = PRESETS / "mas-stack-nestjs-react" / "reference"
-FLAVORS = ["sh", pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
+FLAVORS = [pytest.param("sh", marks=requires_bash), pytest.param("ps", marks=pytest.mark.skipif(PWSH is None, reason="pwsh no está"))]
 
 
 def _registry(stack: str):
@@ -128,6 +129,7 @@ def test_d30_06_components_doc_is_generated() -> None:
     )
 
 
+@requires_bash
 def test_d30_07_init_installs_registry_section_and_check(tmp_path: Path) -> None:
     for stack in STACKS:
         project = tmp_path / stack
@@ -282,6 +284,7 @@ def test_d30_11_pending_and_old_kit_are_not_failures(tmp_path: Path, flavor: str
     assert old.returncode == 0 and "INFORMA: no hay" in old.stdout, old.stdout
 
 
+@requires_bash
 @pytest.mark.skipif(PWSH is None, reason="pwsh no está")
 def test_d30_12_sh_and_ps1_print_the_same_report(tmp_path: Path) -> None:
     project = _fixture(tmp_path, complete=False)

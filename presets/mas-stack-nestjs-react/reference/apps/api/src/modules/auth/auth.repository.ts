@@ -20,6 +20,7 @@ function toRecord(row: {
   passwordHash: string | null;
   tokenVersion: number;
   passwordChangedAt: Date | null;
+  lockedUntil: Date | null;
   permissions: { permission: { code: string } }[];
 } & Record<"mustChangePassword", boolean>): AuthUserRecord {
   return {
@@ -28,9 +29,37 @@ function toRecord(row: {
     tokenVersion: row.tokenVersion,
     passwordChangedAt: row.passwordChangedAt,
     shouldChangePassword: row["mustChangePassword"],
+    isLocked: row.lockedUntil !== null && row.lockedUntil.getTime() > Date.now(),
     permissions: row.permissions,
   };
 }
+
+/** Failed logins per account (control 7). `threshold` failures inside `windowMs` lock it for `cooldownMs`. */
+export interface LoginLockoutPolicy {
+  threshold: number;
+  windowMs: number;
+  cooldownMs: number;
+}
+
+export interface LoginFailure {
+  failures: number;
+  lockedUntil: Date | null;
+}
+
+/**
+ * `remaining_ms` instead of `expires_at`: the buckets compare against the database `NOW()`,
+ * and a `TIMESTAMP` read back into JS would shift by the session time zone.
+ */
+interface FailureRow {
+  hits: number;
+  remaining_ms: number;
+}
+
+function untilFrom(row: FailureRow | undefined): Date | null {
+  return row === undefined ? null : new Date(Date.now() + row.remaining_ms);
+}
+
+type RawTx = Pick<PrismaService, "$executeRaw" | "$queryRaw" | "user">;
 
 export interface RefreshRow {
   id: string;
@@ -97,6 +126,75 @@ export class AuthRepository {
     expiresAt: Date;
   }): Promise<unknown> {
     return this.prisma.refreshToken.create({ data: input });
+  }
+
+  /**
+   * When the account bucket (`login-account:<sha256 email>`) is over the threshold, the end of
+   * its cooldown. The key exists for unknown emails too, so a lockout never reveals an account.
+   */
+  async loginLockedUntil(key: string, threshold: number): Promise<Date | null> {
+    const rows = await this.prisma.$queryRaw<FailureRow[]>`
+      SELECT hits, (EXTRACT(EPOCH FROM (expires_at - NOW())) * 1000)::float8 AS remaining_ms
+      FROM rate_limit_buckets
+      WHERE key = ${key} AND hits >= ${threshold} AND expires_at > NOW()
+    `;
+    return untilFrom(rows[0]);
+  }
+
+  /**
+   * Counts one failed login in the same transaction (and advisory lock) as the rate-limit upsert,
+   * so parallel guesses cannot all read the old count. The user row mirrors the counter.
+   */
+  recordLoginFailure(input: { key: string; userId: string | null; policy: LoginLockoutPolicy }): Promise<LoginFailure> {
+    return this.prisma.$transaction((tx) => this.lockedFailure(tx, input));
+  }
+
+  /** A successful login resets the account counter and the lock. */
+  clearLoginFailures(key: string, userId: string): Promise<unknown> {
+    return this.prisma.$transaction([
+      this.prisma.$executeRaw`DELETE FROM rate_limit_buckets WHERE key = ${key}`,
+      this.prisma.user.updateMany({
+        where: { id: userId, OR: [{ failedLoginCount: { gt: 0 } }, { lockedUntil: { not: null } }] },
+        data: { failedLoginCount: 0, lockedUntil: null },
+      }),
+    ]);
+  }
+
+  private async lockedFailure(
+    tx: RawTx,
+    input: { key: string; userId: string | null; policy: LoginLockoutPolicy },
+  ): Promise<LoginFailure> {
+    const { key, userId, policy } = input;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    const rows = await tx.$queryRaw<FailureRow[]>`
+      INSERT INTO rate_limit_buckets (key, hits, expires_at)
+      VALUES (${key}, 1, NOW() + (${policy.windowMs} * INTERVAL '1 millisecond'))
+      ON CONFLICT (key) DO UPDATE SET
+        hits = CASE
+          WHEN rate_limit_buckets.expires_at <= NOW() THEN 1
+          ELSE rate_limit_buckets.hits + 1
+        END,
+        expires_at = CASE
+          WHEN rate_limit_buckets.expires_at <= NOW() THEN NOW() + (${policy.windowMs} * INTERVAL '1 millisecond')
+          ELSE rate_limit_buckets.expires_at
+        END
+      RETURNING hits, 0::float8 AS remaining_ms
+    `;
+    const failures = rows[0]?.hits ?? 1;
+    let lockedUntil: Date | null = null;
+    if (failures >= policy.threshold) {
+      const locked = await tx.$queryRaw<FailureRow[]>`
+        UPDATE rate_limit_buckets
+        SET expires_at = NOW() + (${policy.cooldownMs} * INTERVAL '1 millisecond')
+        WHERE key = ${key}
+        RETURNING hits, (${policy.cooldownMs})::float8 AS remaining_ms
+      `;
+      lockedUntil = untilFrom(locked[0]);
+    }
+    if (userId !== null) {
+      await tx.user.updateMany({ where: { id: userId }, data: { failedLoginCount: failures, lockedUntil } });
+    }
+    return { failures, lockedUntil };
   }
 
   revokeSessions(userId: string): Promise<unknown> {

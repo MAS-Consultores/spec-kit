@@ -1,7 +1,7 @@
 import { ConfigService } from "@nestjs/config";
 import type { CookieOptions, Request, Response } from "express";
 import { describe, expect, it } from "vitest";
-import { CSRF_HEADER, REFRESH_COOKIE_PATH, SessionCookies } from "./session-cookies.service.js";
+import { CSRF_HEADER, LEGACY_REFRESH_COOKIE_PATH, SessionCookies } from "./session-cookies.service.js";
 
 type Written = { name: string; value: string; options: CookieOptions };
 
@@ -40,26 +40,28 @@ function issued(cookies: SessionCookies, nonce = "nonce-1"): { token: string; wr
 }
 
 describe("SessionCookies", () => {
-  it("writes Secure, HttpOnly, SameSite=Lax cookies with the __Host- prefix in production", () => {
+  it("writes Secure, HttpOnly, SameSite=Lax cookies with the __Host- prefix in production, refresh included", () => {
     const { written } = issued(cookiesFor(true));
-    expect(written.map((cookie) => cookie.name)).toEqual([
-      "__Host-access_token",
-      "__Secure-refresh_token",
-      "__Host-csrf_token",
-    ]);
-    for (const cookie of written) {
-      expect(cookie.options).toMatchObject({ httpOnly: true, sameSite: "lax", secure: true });
+    const set = written.filter((cookie) => cookie.value !== "");
+    expect(set.map((cookie) => cookie.name)).toEqual(["__Host-access_token", "__Host-refresh_token", "__Host-csrf_token"]);
+    for (const cookie of set) {
+      expect(cookie.options).toMatchObject({ httpOnly: true, sameSite: "lax", secure: true, path: "/" });
       expect(cookie.options.domain).toBeUndefined();
     }
-    expect(written[0]?.options.path).toBe("/");
-    expect(written[1]?.options.path).toBe(REFRESH_COOKIE_PATH);
-    expect(written[2]?.options.path).toBe("/");
+  });
+
+  it("clears the pre-mas.7 refresh cookie at its old path when it issues a session", () => {
+    const { written } = issued(cookiesFor(true));
+    expect(written.at(-1)).toMatchObject({ name: "__Secure-refresh_token", value: "", options: { path: LEGACY_REFRESH_COOKIE_PATH } });
+    const local = issued(cookiesFor(false)).written;
+    expect(local.at(-1)).toMatchObject({ name: "refresh_token", value: "", options: { path: LEGACY_REFRESH_COOKIE_PATH } });
   });
 
   it("drops Secure and the prefixes only for local HTTP", () => {
     const { written } = issued(cookiesFor(false));
-    expect(written.map((cookie) => cookie.name)).toEqual(["access_token", "refresh_token", "csrf_token"]);
-    expect(written.every((cookie) => cookie.options.secure === false)).toBe(true);
+    const set = written.filter((cookie) => cookie.value !== "");
+    expect(set.map((cookie) => cookie.name)).toEqual(["access_token", "refresh_token", "csrf_token"]);
+    expect(set.every((cookie) => cookie.options.secure === false && cookie.options.path === "/")).toBe(true);
   });
 
   it("accepts the issued token sent back in the header with its cookie", () => {
@@ -85,13 +87,14 @@ describe("SessionCookies", () => {
     );
   });
 
-  it("clears the three cookies with the options they were written with", () => {
+  it("clears the three cookies with the options they were written with, plus the legacy refresh cookie", () => {
     const written: Written[] = [];
     cookiesFor(true).clear(response(written));
     expect(written.map((cookie) => [cookie.name, cookie.options.path, cookie.options.secure])).toEqual([
       ["__Host-access_token", "/", true],
-      ["__Secure-refresh_token", REFRESH_COOKIE_PATH, true],
+      ["__Host-refresh_token", "/", true],
       ["__Host-csrf_token", "/", true],
+      ["__Secure-refresh_token", LEGACY_REFRESH_COOKIE_PATH, true],
     ]);
   });
 });

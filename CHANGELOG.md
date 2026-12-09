@@ -38,6 +38,25 @@ Reúne en `auto-tests` dos líneas de trabajo: las mejoras de las rondas J18 a J
 - El hook local `commit-msg` no cambia. `visual.yml` sigue solo manual.
 - Docs: plantillas de los cinco stacks PHP, `GUIA.md`, `docs/mas/initialization-contract.md`, `AGENTS.md`, `ci-minutes.mdc` y la constitución de nestjs-react. `REGRESIONES.md` suma D28-23; `test_mas_v145_mas7.py` lo prueba.
 
+### Seguridad del esqueleto de auth de Nest (Agentic Security Review)
+
+Tres hallazgos del review del PR en `presets/mas-stack-nestjs-react/reference/apps/api/src/modules/auth/`.
+
+- Login CSRF (alto, D28-24): `CsrfGuard` ahora rechaza `Sec-Fetch-Site: cross-site` y un `Origin` fuera de `CORS_ORIGIN` también en los handlers `@Public()`, login incluido; el chequeo corre antes del atajo público y un handler público solo se salta el token. `@SkipCsrf()` sigue siendo la exención Bearer.
+- Intentos de contraseña sin límite (alto, D28-25): bloqueo por cuenta con contador en `rate_limit_buckets` (clave por hash del email normalizado, también para emails inexistentes) actualizado en la misma transacción que `users.failed_login_count` y `users.locked_until` (migración `20261209000000_login_lockout`). Por defecto 5 fallos en 15 min bloquean 15 min (`LOGIN_LOCKOUT_THRESHOLD`, `LOGIN_LOCKOUT_WINDOW_SECONDS`, `LOGIN_LOCKOUT_COOLDOWN_SECONDS`); un login correcto reinicia el contador; la respuesta es el mismo 401 y Argon2 corre en todos los caminos. `POST /auth/login` suma un throttler propio por IP (`SensitiveThrottle("credentials")`, `LOGIN_IP_THROTTLE_LIMIT`, 10/min) que `skipIf` aplica solo a esas rutas. El componente `nest-throttler` exige ahora el contador por cuenta, no solo el paquete. `.env.example` y los workflows de e2e (esqueleto y `nestjs-react-smoke.yml`) suman las variables.
+- Cookie de refresh (medio, D28-26): pasa de `__Secure-refresh_token` en `/api/v1/auth` a `__Host-refresh_token` con `Path=/` y sin `Domain`; en HTTP local sigue `refresh_token`, también en `/`. Emitir y limpiar expiran la cookie vieja en su ruta anterior.
+- Docs alineadas: controles 2, 6 y 7 de la plantilla del stack, la constitución, `security_controls` y `anti_patterns` de `mas.py`, `components.yml` (y `docs/mas/components.md` regenerado), `apps/api/AGENTS.md` y el snapshot de API pública de `throttle/index.ts` (exporta `sensitiveKind`). `REGRESIONES.md` suma D28-24, D28-25 y D28-26; los prueban `test_mas_v145_mas7.py` y `test_mas_security_controls.py`. La versión no cambia.
+
+### Arreglos de los 4 checks que fallaron en el PR #35 (D28-27 a D28-31)
+
+Corridos sobre `9d23a0f1`; ninguno depende de los arreglos de auth (D28-24 a D28-26).
+
+- `Lint & dependency audit` (D28-27): el `pip-audit` pasó (sin vulnerabilidades); fallaban `ruff` (`F821 kit_refresh`, `F401 MAS_STACKS`), la guardia de `FileHelper`, `git diff --check` y `markdownlint`. `__init__.py` delega la E/S del esqueleto en `kit_refresh.py`; `kit_refresh.py`, `mas.py`, `mas_components.py` y `mas_testing.py` quedan en la lista de límites de bajo nivel de la guardia y en `design/file-helper.md`.
+- `NestJS React stack smoke / reference` (D28-28): `check-shadcn.mjs` se salta `.specify`, cuyo `components.json` es el registro de componentes del kit y no una configuración de shadcn.
+- Rutas de archivo en el esqueleto de Nest (D28-31): `check-shadcn.mjs`, `check-colors`, `check-i18n`, `check-lint-fixtures`, `check-duplicate-contract-fixtures`, `check-settings-card`, `check-skips`, `check-prerelease`, `check-mjml`, `run-knip` y `generate-openapi`, más `eslint.config.js`, `apps/web/vite.config.ts`, `apps/web/e2e/global-setup.ts` y `apps/api/test/api.e2e.ts`, pasan de `new URL(..., import.meta.url).pathname` a `fileURLToPath(...)` de `node:url`. `pathname` deja los espacios como `%20` (todos esos scripts fallaban con `ENOENT` si el proyecto vivía en una ruta con espacios) y en Windows da `/C:/...`.
+- `NestJS React D18 gates / e2e-critical`: el job tiene Postgres, variables de CI y `db:generate`, migrate y seed antes de Playwright, porque el config crítico levanta la API real.
+- `Test Python / pytest (windows-latest, 3.14)` (D28-30): los tests de scripts bash usan `requires_bash` (en el runner `bash` es el lanzador de WSL), los escenarios `ps` con herramientas falsas en bash se saltan en Windows, y `report.py` y `check_testing_config.py` escriben UTF-8.
+
 ### Integración de las dos ramas
 
 - Runners: se mantiene `ubuntu-latest` (la decisión de `main`/auto-tests), también en los workflows nuevos de esta ronda (`e2e.yml` de nestjs-react).
