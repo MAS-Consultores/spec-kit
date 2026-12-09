@@ -4,6 +4,7 @@
 param(
     [switch]$Json,
     [switch]$AllowExistingBranch,
+    [switch]$ReuseCurrent,
     [switch]$DryRun,
     [string]$ShortName,
     [Parameter()]
@@ -18,12 +19,13 @@ $maxBranchLength = 244
 
 # Show help if requested
 if ($Help) {
-    Write-Host "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
+    Write-Host "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ReuseCurrent] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
     Write-Host ""
     Write-Host "Options:"
     Write-Host "  -Json               Output in JSON format"
     Write-Host "  -DryRun             Compute feature name and paths without creating directories or files"
     Write-Host "  -AllowExistingBranch  Reuse an existing feature directory if it already exists"
+    Write-Host "  -ReuseCurrent       Stay on the current NNN-* branch instead of creating another"
     Write-Host "  -ShortName <name>   Provide a custom short name (2-4 words) for the feature"
     Write-Host "  -Number N           Prefer a feature number (auto-corrected if its specs prefix exists)"
     Write-Host "  -Timestamp          Use timestamp prefix (YYYYMMDD-HHMMSS) instead of sequential numbering"
@@ -38,7 +40,7 @@ if ($Help) {
 
 # Check if feature description provided
 if (-not $FeatureDescription -or $FeatureDescription.Count -eq 0) {
-    Write-Error "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
+    Write-Error "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ReuseCurrent] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
     exit 1
 }
 
@@ -66,6 +68,41 @@ function Get-HighestNumberFromSpecs {
         }
     }
     return $highest
+}
+
+function Get-HighestNumberFromGitBranches {
+    [long]$highest = 0
+    git rev-parse --is-inside-work-tree *> $null
+    if ($LASTEXITCODE -ne 0) {
+        return 0
+    }
+    $refs = @(git for-each-ref --format='%(refname)' refs/heads refs/remotes 2>$null)
+    foreach ($ref in $refs) {
+        $name = "$ref".Trim()
+        if ($name -match '^refs/heads/(.+)$') {
+            $name = $Matches[1]
+        } elseif ($name -match '^refs/remotes/[^/]+/(.+)$') {
+            $name = $Matches[1]
+        }
+        if ($name -match '^\d{8}-\d{6}-') { continue }
+        if ($name -match '^(\d{3,})-') {
+            [long]$num = 0
+            if ([long]::TryParse($Matches[1], [ref]$num) -and $num -gt $highest) {
+                $highest = $num
+            }
+        }
+    }
+    return $highest
+}
+
+function Get-HighestFeatureNumber {
+    param([string]$SpecsDir)
+    $fromSpecs = Get-HighestNumberFromSpecs -SpecsDir $SpecsDir
+    # -DryRun keeps the historical contract: numbering looks only at specs/.
+    if ($DryRun) { return $fromSpecs }
+    $fromGit = Get-HighestNumberFromGitBranches
+    if ($fromGit -gt $fromSpecs) { return $fromGit }
+    return $fromSpecs
 }
 
 function Test-SpecPrefixInUse {
@@ -144,6 +181,37 @@ Set-Location -LiteralPath $repoRoot
 $specsDir = Join-Path $repoRoot 'specs'
 if (-not $DryRun) {
     New-Item -ItemType Directory -Path $specsDir -Force | Out-Null
+}
+
+# MAS: re-run on the feature branch, or a git-extension branch that already
+# exists, must not allocate another branch.
+$forcedBranch = ''
+if ($ReuseCurrent) {
+    git rev-parse --is-inside-work-tree *> $null
+    if ($LASTEXITCODE -eq 0) {
+        $currentBranch = "$(git symbolic-ref --short HEAD 2>$null)".Trim()
+        if ($currentBranch -match '^\d{3,}-') {
+            $currentNum = ''
+            if ($currentBranch -match '^(\d+)') { $currentNum = $Matches[1] }
+            $currentSpecDir = Join-Path $specsDir $currentBranch
+            if (Test-Path -LiteralPath $currentSpecDir -PathType Container) {
+                $earlySpec = Join-Path $currentSpecDir 'spec.md'
+                if ($Json) {
+                    $early = [PSCustomObject]@{
+                        BRANCH_NAME = $currentBranch
+                        SPEC_FILE = $earlySpec
+                        FEATURE_NUM = $currentNum
+                        REUSED = $true
+                    }
+                    $early | ConvertTo-AsciiJson
+                } else {
+                    Write-Output "BRANCH_NAME: $currentBranch"
+                }
+                exit 0
+            }
+            $forcedBranch = $currentBranch
+        }
+    }
 }
 
 # Function to generate branch name with stop word filtering and length filtering
@@ -230,7 +298,7 @@ if ($Timestamp) {
     # matching the bash twin's `[ -z "$BRANCH_NUMBER" ]` check.
     [long]$resolvedNumber = 0
     if (-not $hasNumber) {
-        $highestNumber = Get-HighestNumberFromSpecs -SpecsDir $specsDir
+        $highestNumber = Get-HighestFeatureNumber -SpecsDir $specsDir
         if ($highestNumber -eq [long]::MaxValue) {
             Write-Error "Error: feature number must be between 0 and $([long]::MaxValue), got '9223372036854775808'"
             exit 1
@@ -259,7 +327,7 @@ if ($Timestamp) {
 
     if ($specConflict) {
         $requestedNum = $featureNum
-        $highestNumber = Get-HighestNumberFromSpecs -SpecsDir $specsDir
+        $highestNumber = Get-HighestFeatureNumber -SpecsDir $specsDir
         $resolvedNumber = $highestNumber
         do {
             if ($resolvedNumber -eq [long]::MaxValue) {
@@ -278,7 +346,15 @@ if ($Timestamp) {
 # Validate and truncate if necessary
 $originalBranchName = "$featureNum-$branchSuffix"
 $branchName = Get-FittedBranchName -FeatureNum $featureNum -BranchSuffix $branchSuffix
-if ($branchName -ne $originalBranchName) {
+if ($forcedBranch) {
+    $branchName = $forcedBranch
+    if ($forcedBranch -match '^(\d{8}-\d{6})-') {
+        $featureNum = $Matches[1]
+    } elseif ($forcedBranch -match '^(\d+)') {
+        $featureNum = $Matches[1]
+    }
+}
+if (-not $forcedBranch -and $branchName -ne $originalBranchName) {
     [Console]::Error.WriteLine("[specify] Warning: Branch name exceeded GitHub's 244-byte limit")
     [Console]::Error.WriteLine("[specify] Original: $originalBranchName ($([System.Text.Encoding]::UTF8.GetByteCount($originalBranchName)) bytes)")
     [Console]::Error.WriteLine("[specify] Truncated to: $branchName ($([System.Text.Encoding]::UTF8.GetByteCount($branchName)) bytes)")
