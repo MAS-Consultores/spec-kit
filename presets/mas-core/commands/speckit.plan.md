@@ -79,11 +79,39 @@ When filling the implementation plan:
   expected artifact coverage, and compatibility / anti-pattern checks.
 - Document deviations explicitly with reason, mitigation, and approval status.
 - Treat the constitution as the highest-level governance source.
-- Map failure modes from the feature spec and Constitution section VI into the
+- Map failure modes from the feature spec and Constitution section VII into the
   plan's `Failure Modes & Error Handling` section.
 - Complete `Native Capability Reuse Review` before proposing custom persistence,
   services, or duplicated stack functionality; use stack memory for stack-specific
   native capability expectations.
+- Fill the plan's `Design & Code Quality` section (REQUIRED, Constitution VII,
+  VIII, XIII): the native API per concern, the i18n API for user-visible text,
+  and, for each business rule, its single source, every other copy (for
+  example a front-end re-implementation) and how it stays in sync, the layer
+  that enforces its invariants, and its error path; plus the inherited
+  problems (starter kit or existing debt) seen and left untouched under
+  principle XII, with the reason. Take the stack examples
+  from `.specify/memory/stack.md` (section "APIs nativas y código limpio").
+  A plan without this section is not complete.
+- Fill the plan's `Security Controls` table (REQUIRED, Constitution I): one
+  row per entry point the feature adds or changes and one row per baseline
+  control 1–9 of principle I (access with deny by default, CSRF and safe
+  methods, input validation, output escaping, secrets and flags from the
+  environment, session cookies, login throttling, no error leakage, security
+  logging). Each row names the native mechanism from `.specify/memory/stack.md`
+  (section "Controles de seguridad nativos") and the automated test that
+  proves the denied or rejected path, or is `N/A` with the reason. List
+  security debt you see in existing or starter-kit code (committed salts or
+  keys, debug on, missing CSRF, insecure cookies, GET logout) in "Inherited
+  problems left untouched" with category `security` and status `Inherited`.
+  Review the existing entry points the feature does not touch against
+  control 1 and list each failing one there; it is not fixed in this
+  feature. Login throttling (control 7) is never `N/A`: when the platform
+  owns the login, the row names the platform setting and the test that
+  proves it is enforced.
+  Do not write `PASS` for security, or "Deviations: none", while the table is
+  empty, misses a baseline control, has a row without a test or reason, or
+  known security debt is unlisted.
 
 ## MAS Language Policy Requirements
 

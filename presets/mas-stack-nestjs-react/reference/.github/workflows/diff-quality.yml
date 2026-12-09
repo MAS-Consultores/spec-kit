@@ -10,6 +10,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    branches: [testing, master, main]
 
 # Generated projects copy this file from `.specify/reference/.github/workflows/diff-quality.yml`.
 # fetch-depth 0 is required: a shallow checkout has no merge-base with the PR base,
@@ -66,23 +67,65 @@ jobs:
 
       - name: Install
         if: steps.scope.outputs.mode == 'code'
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Adoption rules on the PR diff
         if: steps.scope.outputs.mode == 'code'
-        run: node scripts/check-diff-quality.mjs
+        id: adoption
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Reglas de adopción del stack en el diff" "Corrige el aviso de ESLint en tus líneas nuevas." -- node scripts/check-diff-quality.mjs
+
+      # Los tests de la API importan el cliente de Prisma y @demo/contracts generados.
+      - name: Generate Prisma client and contracts
+        if: steps.scope.outputs.mode == 'code'
+        id: generate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+        run: pnpm db:generate && pnpm --filter @demo/contracts build
 
       - name: Diff coverage gate
         if: steps.scope.outputs.mode == 'code'
-        run: node scripts/check-diff-coverage.mjs --gate
+        id: coverage
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Cobertura de tests de las líneas nuevas (mínimo 75 %)" "Agrega tests a las líneas nuevas sin cubrir." -- node scripts/check-diff-coverage.mjs --gate
 
       - name: Build
         if: steps.scope.outputs.mode == 'code'
+        id: build
         run: pnpm build
 
       - name: Bundle size
         if: steps.scope.outputs.mode == 'code'
-        run: node scripts/check-size-budget.mjs --require-bundle
+        id: bundle
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Presupuesto de tamaño del bundle" "Reduce el tamaño del bundle o del archivo que excede el presupuesto." -- node scripts/check-size-budget.mjs --require-bundle
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🧭 Diff quality: calidad de las líneas que cambia tu PR" \
+            --que "Revisa solo tu diff: reglas de adopción del stack (avisos de ESLint que en líneas nuevas son errores), cobertura de tests de las líneas nuevas (mínimo 75 %), que el proyecto compile y que el tamaño del bundle respete el presupuesto." \
+            --porque "Mantiene el estándar sin exigir arreglar todo el código heredado: lo nuevo debe nacer con tests y dentro del presupuesto, y así la calidad solo sube." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "Reglas de adopción del stack en el diff::${{ steps.adoption.outcome }}::Corrige el aviso de ESLint en tus líneas nuevas; el código heredado queda como aviso y no bloquea." \
+            --paso "~Generar el cliente Prisma y los contratos::${{ steps.generate.outcome }}::Revisa que el schema de Prisma sea válido y que packages/contracts compile." \
+            --paso "Cobertura de tests de las líneas nuevas (mínimo 75 %)::${{ steps.coverage.outcome }}::Agrega tests para las líneas nuevas que el mensaje lista como sin cubrir; los archivos de arranque y configuración no cuentan." \
+            --paso "Compilación del proyecto (pnpm build)::${{ steps.build.outcome }}::Corrige el error de compilación que muestra el log." \
+            --paso "Presupuesto de tamaño del bundle::${{ steps.bundle.outcome }}::Reduce el tamaño del bundle o del archivo que excede el presupuesto (scripts/check-size-budget.mjs)."
+          exit 0
 
   mutation:
     needs: [diff-quality]
@@ -120,10 +163,12 @@ jobs:
 
       - name: Install
         if: steps.mutable.outputs.run == 'true'
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma client and contracts
         if: steps.mutable.outputs.run == 'true'
+        id: generate
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
         run: pnpm db:generate && pnpm --filter @demo/contracts build
@@ -137,4 +182,35 @@ jobs:
 
       - name: Mutation
         if: steps.mutable.outputs.run == 'true'
-        run: node scripts/check-mutation.mjs --run
+        id: mutation
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Mutation testing sobre el cambio" "Mejora los tests del módulo crítico que cambiaste." -- node scripts/check-mutation.mjs --run
+
+      - name: Subir el reporte de mutación
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: apps/api/reports/mutation/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🧬 Mutation testing: ¿tus tests detectan errores de verdad?" \
+            --que "Cambia a propósito el código crítico que toca tu PR (mutantes) y comprueba que algún test falle; si ninguno falla, ese cambio no está protegido. Si tu PR no toca módulos críticos, no hace nada." \
+            --porque "La cobertura dice que una línea se ejecutó, no que un test la vigile; la mutación comprueba que los tests protegen el comportamiento." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "~Generar el cliente Prisma y los contratos::${{ steps.generate.outcome }}::Revisa que el schema de Prisma sea válido y que packages/contracts compile." \
+            --paso "Mutation testing sobre el cambio::${{ steps.mutation.outcome }}::Mira la tabla de mutantes que sobrevivieron y refuerza el test del módulo crítico hasta alcanzar el umbral mutation.threshold de quality-gates.json." \
+            --anexo apps/api/reports/mutation/resumen.md
+          exit 0

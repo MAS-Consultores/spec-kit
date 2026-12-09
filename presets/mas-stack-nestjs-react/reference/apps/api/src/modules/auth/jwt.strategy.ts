@@ -4,17 +4,15 @@ import { PassportStrategy } from "@nestjs/passport";
 import type { Request } from "express";
 import { ExtractJwt, Strategy } from "passport-jwt";
 import { configString } from "../../config/read.js";
-import { readCookie } from "../../http.js";
-import type { AccessPayload } from "./jwt-auth.guard.js";
+import { SessionCookies } from "./session-cookies.service.js";
+import type { AccessPayload } from "./session.token.js";
 
 @Injectable()
-export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService) {
+export class JwtStrategy extends PassportStrategy(Strategy, "jwt") {
+  constructor(config: ConfigService, cookies: SessionCookies) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
-        (request: Request): string | null => {
-          return readCookie(request, "access_token") ?? null;
-        },
+        (request: Request): string | null => cookies.accessToken(request) ?? null,
       ]),
       ignoreExpiration: false,
       secretOrKey: configString(config, "JWT_ACCESS_SECRET"),

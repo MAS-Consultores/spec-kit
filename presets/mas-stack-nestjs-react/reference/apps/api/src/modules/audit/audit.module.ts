@@ -14,6 +14,4 @@ import { AuditService } from "./audit.service.js";
   ],
   exports: [AuditService],
 })
-export class AuditModule {
-  readonly label = "audit";
-}
+export class AuditModule {}

@@ -14,4 +14,4 @@ Reglas de lenguaje neutro, aplicadas a PHP. En cakephp2 y moodle3 informan. En m
 - El error se maneja explícitamente. No se traga una excepción vacía.
 - No se deja código comentado ni muerto.
 
-PHPMD usa `.specify/templates/phpmd.xml` (complejidad, tamaño, nombres, código sin uso) solo sobre los PHP del diff. El baseline vive en `.specify/clean-baseline.txt`.
+PHPMD es obligatorio. Usa el ruleset de este stack, `.specify/templates/phpmd.xml` (cleancode, codesize, design, naming y unusedcode con umbrales del stack), solo sobre los PHP del diff. Si phpmd no corre, el gate falla. El baseline vive en `.specify/clean-baseline.txt`.

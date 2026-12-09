@@ -1,11 +1,108 @@
+# MAS security rules for Moodle code (moodle3, moodle5-plugin, moodle5-portal).
+# ERROR blocks the security gate; WARNING informs. Constitution principle I and
+# .specify/memory/stack.md ("Controles de seguridad nativos").
+# A deliberate exception carries `// nosemgrep: <rule-id> -- <reason>` on the line.
+# Path excludes are bare names ("classes", "db/upgrade.php"): they match at any
+# depth, including a plugin that is the repo root. "*/classes/*" missed classes/ at
+# the root and flagged the plugin's own classes (K4).
 rules:
-  - id: mas-moodle-sql-concat
-    languages: [php]
-    severity: WARNING
-    message: Moodle SQL must use $DB and placeholders, not concatenation.
-    pattern-regex: get_records_sql\s*\(\s*["'][^"']*\{\$
-  - id: mas-moodle-public-entry
+  - id: mas-moodle-entry-without-require-login
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      This Moodle entry script loads config.php but never calls require_login(),
+      require_admin(), or require_course_login(). Every page needs authentication
+      (principle I control 1); a deliberately public page declares
+      `// nosemgrep: mas-moodle-entry-without-require-login -- <reason>`.
+    paths:
+      include: ["*.php"]
+      exclude: ["classes", "db", "lang", "tests", "cli", ".github", "e2e", "templates", "version.php", "lib.php", "settings.php"]
+    pattern-regex: (?s)\A(?!.*\b(?:require_login|require_admin|require_course_login)\s*\()(?!.*define\(\s*'CLI_SCRIPT').*?require(?:_once)?\s*\(?[^;]*config\.php
+  - id: mas-moodle-entry-without-capability
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      This Moodle entry script authenticates but never checks a capability
+      (require_capability(), require_admin(), or has_capability()). Deny by default:
+      authorize on the server with a capability in the right context (principle I control 1).
+    paths:
+      include: ["*.php"]
+      exclude: ["classes", "db", "lang", "tests", "cli", ".github", "e2e", "templates", "version.php", "lib.php", "settings.php"]
+    pattern-regex: (?s)\A(?=.*\brequire_login\s*\()(?!.*\b(?:require_capability|require_admin|has_capability)\s*\().*?require(?:_once)?\s*\(?[^;]*config\.php
+  - id: mas-moodle-raw-superglobal
     languages: [php]
     severity: ERROR
-    message: New entry scripts need require_login(), require_capability(), or a public declaration.
-    pattern-regex: \$_GET
+    message: >-
+      Read request data with required_param()/optional_param() and a PARAM_* type,
+      not $_GET, $_POST, $_REQUEST, or $_COOKIE (principle I control 3).
+    paths:
+      exclude: ["tests", ".github"]
+    pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+  - id: mas-moodle-param-raw
+    languages: [php]
+    severity: WARNING
+    message: PARAM_RAW skips cleaning. Use the strictest PARAM_* type, or state the reason in the plan.
+    paths:
+      exclude: ["tests"]
+    pattern-either:
+      - pattern: optional_param($N, $D, PARAM_RAW)
+      - pattern: required_param($N, PARAM_RAW)
+  - id: mas-moodle-echo-unescaped
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Dynamic output must be escaped with s(), format_string(), or format_text(),
+      or rendered through $OUTPUT / html_writer (principle I control 4).
+    paths:
+      exclude: ["tests", ".github", "cli"]
+    patterns:
+      - pattern-either:
+          - pattern: echo $X;
+          - pattern: echo $A . $X;
+          - pattern: echo $X . $A;
+          - pattern: print($X);
+      - metavariable-regex:
+          metavariable: $X
+          regex: ^\$\w+(\[[^\]()]*\]|->\w+)*$
+  - id: mas-moodle-sql-concat
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Moodle SQL must use $DB with placeholders (? or :name), never concatenation or
+      interpolation of variables (principle I control 3).
+    paths:
+      exclude: ["tests", "db/upgrade.php"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB->$M($A . $B, ...)
+              - pattern: $DB->$M("...$X...", ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(execute|get_records?_sql|get_record_sql|get_field_sql|get_fieldset_sql|count_records_sql|get_recordset_sql|record_exists_sql|get_records_select|get_record_select|delete_records_select|set_field_select|count_records_select|get_recordset_select|get_records_select_menu|get_fieldset_select)$
+  - id: mas-moodle-state-change-without-sesskey
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      This entry script writes to the database but never checks sesskey. Use a
+      moodleform (get_data()) or require_sesskey()/confirm_sesskey() and change state
+      only on POST (principle I control 2).
+    paths:
+      include: ["*.php"]
+      exclude: ["classes", "db", "lang", "tests", "cli", ".github", "e2e", "version.php", "lib.php", "settings.php"]
+    pattern-regex: (?s)\A(?!.*(?:require_sesskey|confirm_sesskey)\s*\()(?!.*->get_data\s*\().*?\$DB->(?:insert_record|insert_records|update_record|delete_records|set_field|execute)\s*\(
+  - id: mas-moodle-debug-forced
+    languages: [php]
+    severity: ERROR
+    message: Plugin code must not force $CFG->debug or $CFG->debugdisplay; the site config owns them (principle I control 8).
+    paths:
+      exclude: ["tests", ".github"]
+    pattern-either:
+      - pattern: $CFG->debug = $X;
+      - pattern: $CFG->debugdisplay = $X;
+      - pattern: set_config('debug', ...)
+      - pattern: set_config('debugdisplay', ...)

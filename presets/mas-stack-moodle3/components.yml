@@ -1,0 +1,14 @@
+# Mandatory components of moodle3 (single source, schema 1). The Moodle components
+# (moodle-*) and security-gate, phpmd, jscpd, testing-kit come from
+# presets/mas-core/components.yml; only what is specific to moodle3 lives here.
+schema_version: 1
+stack: moodle3
+mode: report
+# Until a plugin exists (version.php outside moodle-core), every check is PENDIENTE.
+applies_when: ["**/version.php"]
+gate_config:
+  semgrep_rules: [mas-security-moodle.yml]
+  semgrep_packs: [p/php, p/owasp-top-ten]
+  security_full_mode: report
+  clean_langs: [php]
+components: []

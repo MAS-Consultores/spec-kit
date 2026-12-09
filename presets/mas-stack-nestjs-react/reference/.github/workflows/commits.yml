@@ -24,7 +24,7 @@ jobs:
         run: git fetch origin "${GITHUB_BASE_REF}"
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
 
@@ -39,9 +39,30 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Validate commits and the pull request title
+        id: msgs
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: node scripts/check-commits.mjs --title "$PR_TITLE"
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Título del PR y commits" "Edita el título del PR o reescribe el mensaje con el formato tipo(alcance): descripción en minúsculas." -- node scripts/check-commits.mjs --title "$PR_TITLE"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "📝 Conventional Commits: mensajes de commit y título del PR" \
+            --que "Valida con commitlint que el título del PR y cada commit sigan el formato tipo(alcance): descripción, por ejemplo feat(api): agrega el endpoint de salud." \
+            --porque "El formato permite generar changelogs y versiones automáticamente y hace legible el historial; el título del PR es lo que queda en la rama principal." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json (pnpm install en local y commitea el lockfile)." \
+            --paso "Título del PR y commits::${{ steps.msgs.outcome }}::Edita el título del PR o reescribe el mensaje con el formato tipo(alcance): descripción en minúsculas, de máximo 100 caracteres; tipos válidos: feat, fix, docs, refactor, test, chore, ci, build, perf y style."
+          exit 0

@@ -5,6 +5,4 @@ import { SystemClock, SystemIdGenerator } from "./platform.service.js";
   providers: [SystemClock, SystemIdGenerator],
   exports: [SystemClock, SystemIdGenerator],
 })
-export class PlatformModule {
-  readonly label = "platform";
-}
+export class PlatformModule {}

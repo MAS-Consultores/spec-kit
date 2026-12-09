@@ -154,7 +154,8 @@ function fromGit(env) {
   }
   const top = git(["rev-parse", "--show-toplevel"]);
   const rel = migrationsDir.slice(top.trim().length + 1).split("\\").join("/");
-  const listed = git(["ls-tree", "-d", "--name-only", ref, rel]);
+  // Trailing slash: list the migration folders inside rel, not rel itself (B3).
+  const listed = git(["ls-tree", "-d", "--name-only", ref, `${rel}/`]);
   if (listed === null) {
     console.error(`upgrade-on-data: cannot list ${rel} at ${ref}`);
     process.exit(1);

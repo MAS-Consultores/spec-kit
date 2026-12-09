@@ -14,6 +14,12 @@ import yaml
 
 from specify_cli.presets import PresetRegistry
 
+if sys.platform == "win32":
+    # Git Bash's `mktemp` falls back to /tmp, which is not writable without admin rights.
+    import tempfile as _tempfile
+
+    os.environ.setdefault("TMPDIR", _tempfile.gettempdir())
+
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -184,32 +190,48 @@ MAS_INIT_EXTRA_FILES = [
     ".github/PROMOTION_TEMPLATE.md",
     ".github/pull_request_template.md",
     ".specify/hygiene.yml",
+    ".specify/components.json",
+    ".specify/presets/mas-core/components.yml",
+    ".specify/presets/mas-stack-cakephp2-mysql/components.yml",
     ".specify/presets/mas-core/scripts/bash/check-base-branch.sh",
+    ".specify/presets/mas-core/scripts/bash/ci-summary.sh",
     ".specify/presets/mas-core/scripts/bash/check-clean-diff.sh",
+    ".specify/presets/mas-core/scripts/bash/check-components.sh",
+    ".specify/presets/mas-core/scripts/bash/check-static.sh",
     ".specify/presets/mas-core/scripts/bash/check-commit-msg.sh",
     ".specify/presets/mas-core/scripts/bash/check-debug-leftovers.sh",
     ".specify/presets/mas-core/scripts/bash/check-hygiene.sh",
     ".specify/presets/mas-core/scripts/bash/check-junk-files.sh",
     ".specify/presets/mas-core/scripts/bash/check-moodle-entrypoints.sh",
+    ".specify/presets/mas-core/scripts/bash/check-moodle-upgrade.sh",
+    ".specify/presets/mas-core/scripts/bash/check-shared-files.sh",
     ".specify/presets/mas-core/scripts/bash/check-pr-body.sh",
     ".specify/presets/mas-core/scripts/bash/check-pr-evidence.sh",
     ".specify/presets/mas-core/scripts/bash/check-pr-size.sh",
+    ".specify/presets/mas-core/scripts/bash/check-security.sh",
     ".specify/presets/mas-core/scripts/bash/check-tests-in-diff.sh",
     ".specify/presets/mas-core/scripts/bash/hygiene-lib.sh",
     ".specify/presets/mas-core/scripts/powershell/check-base-branch.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-clean-diff.ps1",
+    ".specify/presets/mas-core/scripts/powershell/check-components.ps1",
+    ".specify/presets/mas-core/scripts/powershell/check-static.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-commit-msg.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-debug-leftovers.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-hygiene.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-junk-files.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-moodle-entrypoints.ps1",
+    ".specify/presets/mas-core/scripts/powershell/check-moodle-upgrade.ps1",
+    ".specify/presets/mas-core/scripts/powershell/check-shared-files.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-pr-body.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-pr-evidence.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-pr-size.ps1",
+    ".specify/presets/mas-core/scripts/powershell/check-security.ps1",
     ".specify/presets/mas-core/scripts/powershell/check-tests-in-diff.ps1",
     ".specify/presets/mas-core/semgrep/mas-hygiene.yml",
     ".specify/presets/mas-core/semgrep/mas-security-cake.yml",
+    ".specify/presets/mas-core/semgrep/mas-security-laravel.yml",
     ".specify/presets/mas-core/semgrep/mas-security-moodle.yml",
+    ".specify/presets/mas-core/semgrep/mas-security-nest.yml",
     ".specify/presets/mas-core/templates/ci/pr-hygiene.yml",
     ".specify/presets/mas-core/templates/ci/security.yml",
     ".specify/presets/mas-core/templates/githooks/pre-commit",
@@ -221,9 +243,13 @@ MAS_INIT_EXTRA_FILES = [
     ".specify/presets/mas-core/templates/jscpd.json",
     ".specify/presets/mas-core/templates/phpmd.xml",
     ".specify/presets/mas-stack-cakephp2-mysql/skills/clean-code-php/SKILL.md",
+    ".specify/presets/mas-stack-cakephp2-mysql/templates/phpmd.xml",
+    ".specify/presets/mas-stack-cakephp2-mysql/templates/phpcs.xml",
+    ".github/workflows/conventional-commits.yml",
+    ".github/workflows/pr-hygiene.yml",
+    ".github/workflows/security.yml",
     ".specify/semgrep/mas-hygiene.yml",
     ".specify/semgrep/mas-security-cake.yml",
-    ".specify/semgrep/mas-security-moodle.yml",
     ".specify/templates/ci/pr-hygiene.yml",
     ".specify/templates/ci/security.yml",
     ".specify/templates/githooks/pre-commit",
@@ -231,6 +257,7 @@ MAS_INIT_EXTRA_FILES = [
     ".specify/templates/gitleaks.toml",
     ".specify/templates/jscpd.json",
     ".specify/templates/phpmd.xml",
+    ".specify/templates/phpcs.xml",
     ".specify/presets/mas-core/stack-skills.yml",
     ".specify/presets/mas-core/templates/ci/conventional-commits.yml",
     ".specify/presets/mas-core/templates/constitution-template.md",
@@ -243,7 +270,26 @@ MAS_INIT_EXTRA_FILES = [
     ".specify/presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md",
     ".specify/templates/ci/conventional-commits.yml",
     ".specify/templates/githooks/commit-msg",
+    ".specify/presets/mas-core/skills/mas-testing-config/SKILL.md",
 ]
+
+
+def _mas_testing_kit_files(stack_id: str = UPSTREAM_INIT_STACK) -> list[str]:
+    """Files the testing kit adds for ``stack_id``: root project files and ``.specify/testing``."""
+    from specify_cli.mas import get_mas_stack
+    from specify_cli.mas_testing import INSTALLED_DIR, KIT_MANIFEST, render_kit, testing_kit_for
+
+    stack = get_mas_stack(stack_id)
+    rendered = render_kit(stack, testing_kit_for(stack_id))
+    installed = INSTALLED_DIR.as_posix()
+    return [
+        *rendered.project,
+        *(f"{installed}/{rel}" for rel in rendered.reference),
+        f"{installed}/{KIT_MANIFEST}",
+    ]
+
+
+MAS_INIT_EXTRA_FILES.extend(_mas_testing_kit_files())
 
 
 def mas_init_extra_files(script: str) -> list[str]:
@@ -251,15 +297,21 @@ def mas_init_extra_files(script: str) -> list[str]:
     branch_scripts = {
         "sh": [
             ".specify/scripts/bash/check-base-branch.sh",
+            ".specify/scripts/bash/ci-summary.sh",
             ".specify/scripts/bash/check-clean-diff.sh",
+            ".specify/scripts/bash/check-components.sh",
             ".specify/scripts/bash/check-commit-msg.sh",
             ".specify/scripts/bash/check-debug-leftovers.sh",
             ".specify/scripts/bash/check-hygiene.sh",
             ".specify/scripts/bash/check-junk-files.sh",
             ".specify/scripts/bash/check-moodle-entrypoints.sh",
+            ".specify/scripts/bash/check-moodle-upgrade.sh",
+            ".specify/scripts/bash/check-shared-files.sh",
             ".specify/scripts/bash/check-pr-body.sh",
             ".specify/scripts/bash/check-pr-evidence.sh",
             ".specify/scripts/bash/check-pr-size.sh",
+            ".specify/scripts/bash/check-security.sh",
+            ".specify/scripts/bash/check-static.sh",
             ".specify/scripts/bash/check-tests-in-diff.sh",
             ".specify/scripts/bash/ensure-feature-branch.sh",
             ".specify/scripts/bash/finish-feature.sh",
@@ -268,14 +320,19 @@ def mas_init_extra_files(script: str) -> list[str]:
         "ps": [
             ".specify/scripts/powershell/check-base-branch.ps1",
             ".specify/scripts/powershell/check-clean-diff.ps1",
+            ".specify/scripts/powershell/check-components.ps1",
             ".specify/scripts/powershell/check-commit-msg.ps1",
             ".specify/scripts/powershell/check-debug-leftovers.ps1",
             ".specify/scripts/powershell/check-hygiene.ps1",
             ".specify/scripts/powershell/check-junk-files.ps1",
             ".specify/scripts/powershell/check-moodle-entrypoints.ps1",
+            ".specify/scripts/powershell/check-moodle-upgrade.ps1",
+            ".specify/scripts/powershell/check-shared-files.ps1",
             ".specify/scripts/powershell/check-pr-body.ps1",
             ".specify/scripts/powershell/check-pr-evidence.ps1",
             ".specify/scripts/powershell/check-pr-size.ps1",
+            ".specify/scripts/powershell/check-security.ps1",
+            ".specify/scripts/powershell/check-static.ps1",
             ".specify/scripts/powershell/check-tests-in-diff.ps1",
             ".specify/scripts/powershell/ensure-feature-branch.ps1",
             ".specify/scripts/powershell/finish-feature.ps1",

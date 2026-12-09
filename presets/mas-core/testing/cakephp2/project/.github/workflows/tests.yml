@@ -1,0 +1,343 @@
+# Pipeline de tests para CakePHP 2 (legacy), stack @@STACK_ID@@.
+# Lo instala `specify init --stack @@STACK_ID@@` (kit de testing MAS). Guía: .specify/testing/README.md
+#
+# Reglas del kit: runners ubuntu-latest, Node @@NODE_VERSION@@, Playwright sin screenshots,
+# video ni trace. Revisa la configuración con:
+#   python3 .specify/testing/check_testing_config.py
+#
+# Capas:
+#   unitarios   → AllUnit (Test/Case/Unit) sin MySQL — obligatorio si el job corre
+#   integracion → AllTests + @@MYSQL_IMAGE@@ + database.php de CI
+#   e2e         → Playwright contra php -S sobre app/webroot
+#
+# Ajusta el bloque `env`. Corre solo en pull request a testing, master y main (y a mano).
+name: Tests CakePHP 2
+
+on:
+  pull_request:
+    branches: [testing, master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cakephp2-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PHP_VERSION: "@@PHP_VERSION@@"
+  NODE_VERSION: "@@NODE_VERSION@@"
+  DB_HOST: 127.0.0.1
+  DB_PORT: 3306
+  DB_NAME: cakephp_test
+  DB_USER: root
+  DB_PASS: root
+  DB_CHARSET: utf8mb4
+  DB_COLLATION: utf8mb4_unicode_ci
+  DB_ENCODING: utf8mb4
+  PORTAL_BASE_URL: http://127.0.0.1:8000
+  PORTAL_LOGIN_PATH: /users/login
+  PORTAL_TEST_USER: pw_user
+  PORTAL_TEST_PASSWORD: Playwright123!
+
+jobs:
+  # ---------------------------------------------------------------------------
+  unitarios:
+    name: Unitarios
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests unitarios (CakePHP 2)" \
+            --que "Ejecuta la suite unitaria de CakePHP (AllUnit) con PHPUnit, sin base de datos real." \
+            --porque "Es la red de seguridad más barata: si un unitario falla, la lógica de negocio cambió o se rompió."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, intl, gd
+          tools: composer:2.2
+          coverage: none
+
+      - name: Localizar Cake + dependencias
+        env:
+          COMPOSER_ALLOW_SUPERUSER: 1
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/cake-env.sh
+          if [ -f composer.json ]; then
+            composer install --prefer-dist --no-interaction --no-progress \
+              --ignore-platform-req=ext-mcrypt
+          fi
+
+      - name: Run unit suite (AllUnit)
+        run: |
+          mkdir -p reports
+          set +e
+          if ! ALLUNIT=$(bash .github/scripts/find-allunit.sh); then
+            echo "MISSING_ALLUNIT=1" >> "$GITHUB_ENV"
+            echo "STATUS=1" >> "$GITHUB_ENV"
+            exit 1
+          fi
+          echo "Usando $ALLUNIT"
+          set -o pipefail
+          "$CAKE_BIN" test app AllUnit --stderr --verbose --log-junit reports/junit.xml | tee reports/test-output.txt
+          STATUS=${PIPESTATUS[0]}
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          EXTRA="Suite AllUnit (sin DB)."
+          if [ "${MISSING_ALLUNIT:-}" = "1" ]; then
+            EXTRA="Falta AllUnitTest.php — copiar cakephp2/examples/AllUnitTest.php a app/Test/Case/."
+          fi
+          ARGS=()
+          [ -f reports/junit.xml ] && ARGS+=(--junit reports/junit.xml)
+          [ -f reports/test-output.txt ] && ARGS+=(--log reports/test-output.txt)
+          python3 .github/scripts/report.py \
+            --stack cakephp2 \
+            --layer unitarios \
+            --status "${STATUS:-1}" \
+            "${ARGS[@]}" \
+            --extra "$EXTRA"
+
+  # ---------------------------------------------------------------------------
+  integracion:
+    name: Integración
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: cakephp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests de integración (CakePHP 2)" \
+            --que "Ejecuta la suite AllTests de CakePHP contra una base MySQL real con el esquema del proyecto." \
+            --porque "Comprueba que modelos, controladores y base de datos funcionan juntos."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_mysql, mysqli, mbstring, intl, gd, mcrypt
+          tools: composer:2.2
+          coverage: none
+
+      - name: Localizar Cake + dependencias
+        env:
+          COMPOSER_ALLOW_SUPERUSER: 1
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/cake-env.sh
+          if [ -f composer.json ]; then
+            composer install --prefer-dist --no-interaction --no-progress \
+              --ignore-platform-req=ext-mcrypt
+          fi
+
+      - name: MySQL + database.php
+        run: |
+          bash .github/scripts/wait-mysql.sh
+          bash .github/scripts/create-db.sh
+          bash .github/scripts/write-database-config.sh
+
+      - name: Run CakePHP AllTests
+        run: |
+          mkdir -p reports
+          set +e
+          set -o pipefail
+          "$CAKE_BIN" test app AllTests --stderr --verbose --log-junit reports/junit.xml | tee reports/test-output.txt
+          STATUS=${PIPESTATUS[0]}
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          python3 .github/scripts/report.py \
+            --stack cakephp2 \
+            --layer integracion \
+            --status "${STATUS:-1}" \
+            --junit reports/junit.xml \
+            --log reports/test-output.txt \
+            --extra "AllTests con fixtures sobre @@MYSQL_IMAGE@@."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cakephp2-integracion-logs
+          path: reports/
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  e2e_gate:
+    name: ¿Hay Playwright?
+    runs-on: ubuntu-latest
+    outputs:
+      playwright: ${{ steps.gate.outputs.playwright }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gate
+        run: |
+          chmod +x .github/scripts/*.sh 2>/dev/null || true
+          if [ -f .github/scripts/has-e2e.sh ]; then
+            bash .github/scripts/has-e2e.sh >> "$GITHUB_OUTPUT"
+          else
+            if find e2e -type f \( -name '*.spec.ts' -o -name '*.spec.js' \) 2>/dev/null | grep -q .; then
+              echo "playwright=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "playwright=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          cat "$GITHUB_OUTPUT"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚦 ¿Hay pruebas de navegador?" \
+            --que "Mira si el proyecto trae specs de Playwright en e2e/ o tests/e2e/; si no hay, el job de navegador se omite." \
+            --porque "Evita gastar minutos de CI levantando un navegador cuando el proyecto todavía no tiene pruebas e2e." \
+            --paso "Detección de pruebas de navegador::${{ steps.gate.outcome }}::Abre el log del paso: el script has-e2e.sh falló."
+          exit 0
+
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: End to end (Playwright)
+    needs: [unitarios, integracion, e2e_gate]
+    if: needs.e2e_gate.outputs.playwright == 'true'
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: cakephp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 End to end con Playwright (CakePHP 2)" \
+            --que "Levanta la app con su base de datos y ejecuta los specs de Playwright en un navegador real." \
+            --porque "Es lo más parecido a un usuario real: valida los flujos completos de la interfaz."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_mysql, mysqli, mbstring, intl, gd, mcrypt
+          tools: composer:2.2
+          coverage: none
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('e2e/package-lock.json') != '' && 'npm' || '' }}
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Localizar Cake + dependencias
+        env:
+          COMPOSER_ALLOW_SUPERUSER: 1
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/cake-env.sh
+          if [ -f composer.json ]; then
+            composer install --prefer-dist --no-interaction --no-progress \
+              --ignore-platform-req=ext-mcrypt
+          fi
+
+      - name: MySQL, schema/seed y servir
+        run: |
+          bash .github/scripts/wait-mysql.sh
+          bash .github/scripts/create-db.sh
+          bash .github/scripts/write-database-config.sh
+          # Si necesitás schema antes del seed, descomentá:
+          # "$CAKE_BIN" schema create --yes
+          php .github/scripts/create-playwright-users.php
+          bash .github/scripts/serve-app.sh "$PORTAL_BASE_URL"
+
+      - name: Instalar Playwright
+        working-directory: e2e
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npx playwright install --with-deps chromium
+
+      - name: Ejecutar Playwright
+        run: |
+          set +e
+          STATUS=1
+          CI=1 npm --prefix e2e test
+          rc=$?
+          [ $rc -eq 0 ] && STATUS=0
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          python3 .github/scripts/report.py \
+            --stack cakephp2 \
+            --layer e2e_playwright \
+            --status "${STATUS:-1}" \
+            --junit e2e/test-results/junit.xml \
+            --extra "Playwright (Node ${NODE_VERSION}) sobre php -S (WEBROOT), sin screenshots, video ni trace. Preferí PlaywrightSeedShell para usuarios."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cakephp2-e2e-playwright
+          path: |
+            reports/
+            e2e/test-results/junit.xml
+            e2e/playwright-report/
+            /tmp/cakephp-serve.log
+          if-no-files-found: ignore

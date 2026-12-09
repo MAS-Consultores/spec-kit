@@ -54,7 +54,7 @@ def _repo(tmp_path: Path, base: str, language: str = "bash") -> Path:
 def _specify(repo: Path, name: str, *extra: str, language: str = "bash") -> dict[str, str]:
     if language == "bash":
         script = repo / ".specify" / "scripts" / "bash" / "create-new-feature.sh"
-        cmd = [str(script), "--json", "--short-name", name, *extra, f"feature {name}"]
+        cmd = ["bash", str(script), "--json", "--short-name", name, *extra, f"feature {name}"]
     else:
         script = repo / ".specify" / "scripts" / "powershell" / "create-new-feature.ps1"
         cmd = [
@@ -127,7 +127,7 @@ def test_d28_19_finish_feature_does_not_invent_main_on_a_testing_repo(tmp_path: 
     _git(repo, "checkout", "-b", "testing")
     _specify(repo, "add-login")
     script = repo / ".specify" / "scripts" / "bash" / "finish-feature.sh"
-    subprocess.run([str(script)], cwd=repo, check=True, capture_output=True, text=True)
+    subprocess.run(["bash", str(script)], cwd=repo, check=True, capture_output=True, text=True)
     assert "main" not in _branches(repo)
 
 

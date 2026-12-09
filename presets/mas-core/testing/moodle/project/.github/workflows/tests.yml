@@ -1,0 +1,500 @@
+# Pipeline de tests para un proyecto Moodle (@@STACK_ID@@): sitio con plugins local_*,
+# repo de plugin único o Moodle completo, opcionalmente con una app PHP propia junto al core.
+# Lo instala `specify init --stack @@STACK_ID@@` (kit de testing MAS). Guía: .specify/testing/README.md
+#
+# Reglas del kit: runners ubuntu-latest, Node @@NODE_VERSION@@, Playwright sin screenshots,
+# video ni trace, y Behat sin capturas de fallo (sin $CFG->behat_faildump_path ni --dump).
+# Revisa la configuración con:
+#   python3 .specify/testing/check_testing_config.py
+#
+# Capas:
+#   unitarios      → PHPUnit aislado (sin core): tests/phpunit.xml + public/local/<plugin>/tests/phpunit.xml
+#                    (o tests/phpunit.xml en la raíz de un repo de plugin único)
+#   e2e            → Behat: public/local/*/tests/behat (@local_<name>) + tests/behat (@project)
+#   e2e_playwright → Playwright contra un Moodle instalado y servido con php -S
+# El PHPUnit del core (advanced_testcase con BD) no corre en CI: lo que necesita Moodle
+# (BD, capabilities, eventos, permisos denegados) se prueba en Behat o Playwright.
+#
+# Ajusta el bloque `env`. Corre solo en pull request a testing, master y main (y a mano).
+name: Tests Moodle
+
+on:
+  pull_request:
+    branches: [testing, master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moodle-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Rama del core que se clona cuando el repo NO es un Moodle completo.
+  MOODLE_BRANCH: "@@MOODLE_BRANCH@@"
+  PHP_VERSION: "@@PHP_VERSION@@"
+  NODE_VERSION: "@@NODE_VERSION@@"
+  # PHPUnit global para la capa unitaria cuando el repo no trae vendor/bin/phpunit.
+  PHPUNIT_CONSTRAINT: "@@PHPUNIT_CONSTRAINT@@"
+  MOODLE_PLUGIN_CI_CONSTRAINT: "@@MOODLE_PLUGIN_CI@@"
+  # Base de datos: @@MYSQL_IMAGE@@ (@@MYSQL_NOTE@@). Lo leen write-config.sh y create-db.sh.
+  # La imagen del service no puede leer `env`: si la cambias, edita los bloques `services`.
+  # Si cambias a Postgres: DB_TYPE=pgsql, DB_USER=postgres, extensiones pgsql/pdo_pgsql y el bloque `services`.
+  DB_TYPE: mysqli
+  DB_HOST: 127.0.0.1
+  DB_NAME: moodle
+  DB_USER: root
+  DB_PASS: ""
+  DB_COLLATION: utf8mb4_unicode_ci
+  # Carpeta (relativa al repo) de una app PHP propia que no es componente Moodle, p. ej. "public/miportal".
+  # Vacío = el proyecto solo tiene plugins local_*.
+  CUSTOM_APP_DIR: ""
+  # Features Behat de proyecto (tests/behat): tag y nombre del componente temporal donde se montan.
+  PROJECT_BEHAT_TAG: "@project"
+  PROJECT_BEHAT_COMPONENT: "projecttests"
+  # Playwright
+  PORTAL_BASE_URL: http://127.0.0.1:8001
+  PORTAL_TEST_PASSWORD: Playwright123!
+  PORTAL_ADMIN_PASSWORD: Admin123!
+
+jobs:
+  # ---------------------------------------------------------------------------
+  unitarios:
+    name: Unitarios
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 PHPUnit aislado (Moodle)" \
+            --que "Ejecuta PHPUnit de forma aislada sobre el código del proyecto (raíz y plugins locales), sin instalar Moodle completo." \
+            --porque "Atrapa errores de lógica rápido y barato, sin la lentitud de levantar una instancia de Moodle."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, xml, ctype, iconv, zip, gd, curl, openssl, intl
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: hashFiles('composer.lock') != ''
+        with:
+          path: vendor
+          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
+
+      - name: Composer (root)
+        if: hashFiles('composer.json') != ''
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: PHPUnit aislado (root + public/local)
+        run: |
+          chmod +x .github/scripts/*.sh
+          mkdir -p reports
+          set +e
+          STATUS=0
+          RAN=0
+
+          PHPUNIT=""
+          if [ -x vendor/bin/phpunit ]; then
+            PHPUNIT="vendor/bin/phpunit"
+          elif command -v phpunit >/dev/null; then
+            PHPUNIT="phpunit"
+          else
+            # Repo sin composer propio (p. ej. solo plugins): se instala PHPUnit global.
+            composer global require --no-interaction --no-progress "phpunit/phpunit:${PHPUNIT_CONSTRAINT}" \
+              && PHPUNIT="$(composer global config bin-dir --absolute 2>/dev/null)/phpunit"
+          fi
+          echo "PHPUnit: ${PHPUNIT:-<ninguno>}"
+
+          if [ -f tests/phpunit.xml ] && [ -n "$PHPUNIT" ]; then
+            RAN=1
+            echo "::group::Suite raíz tests/phpunit.xml"
+            $PHPUNIT -c tests/phpunit.xml --log-junit reports/root.xml || STATUS=1
+            echo "::endgroup::"
+          fi
+
+          while IFS= read -r plugin; do
+            [ -z "$plugin" ] && continue
+            name=$(basename "$plugin")
+            xml=""
+            [ -f "$plugin/tests/phpunit.xml" ] && xml="$plugin/tests/phpunit.xml"
+            [ -z "$xml" ] && [ -f "$plugin/phpunit.xml" ] && xml="$plugin/phpunit.xml"
+            if [ -z "$xml" ]; then
+              echo "::warning::local/$name: sin tests/phpunit.xml aislado; sus tests PHPUnit no corren (el kit no corre el PHPUnit del core)."
+              continue
+            fi
+            bin="$PHPUNIT"
+            [ -x "$plugin/vendor/bin/phpunit" ] && bin="$plugin/vendor/bin/phpunit"
+            if [ -z "$bin" ]; then
+              echo "local/$name: hay phpunit.xml pero no hay binario phpunit."
+              continue
+            fi
+            RAN=1
+            echo "::group::Unitarios $plugin"
+            $bin -c "$xml" --log-junit "reports/unit-${name}.xml" || STATUS=1
+            echo "::endgroup::"
+          done < <(bash .github/scripts/local-plugins.sh list)
+
+          # Regla "cero tests": si no corrió ninguna suite, el job falla.
+          [ "$RAN" -eq 0 ] && STATUS=1
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          # El step queda rojo cuando algo falló; el resumen igual corre (if: always()).
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          chmod +x .github/scripts/*.sh
+          PLUGINS=$(bash .github/scripts/local-plugins.sh names | tr '\n' ', ' | sed 's/,$//')
+          ARGS=()
+          for f in reports/*.xml; do
+            [ -f "$f" ] && ARGS+=(--junit "$f")
+          done
+          python3 .github/scripts/report.py \
+            --stack moodle \
+            --layer unitarios \
+            --status "${STATUS:-1}" \
+            "${ARGS[@]}" \
+            --extra "Plugins: ${PLUGINS:-ninguno}. PHPUnit aislado, sin core; lo que usa Moodle va en Behat o Playwright."
+
+  # ---------------------------------------------------------------------------
+  # hashFiles() no está disponible en el `if` de un job; el gate se calcula en un step.
+  e2e_gate:
+    name: ¿Hay Behat / Playwright?
+    runs-on: ubuntu-latest
+    outputs:
+      behat: ${{ steps.gate.outputs.behat }}
+      playwright: ${{ steps.gate.outputs.playwright }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gate
+        run: |
+          if find tests/behat public/local local -type f -name '*.feature' -print -quit 2>/dev/null | grep -q .; then
+            echo "behat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "behat=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f e2e/package.json ]; then
+            echo "playwright=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "playwright=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚦 ¿Hay pruebas de navegador?" \
+            --que "Mira si el proyecto trae escenarios Behat o specs de Playwright; según eso se activan los jobs de navegador." \
+            --porque "Evita gastar minutos de CI levantando un navegador cuando el proyecto todavía no tiene pruebas e2e." \
+            --paso "Detección de pruebas de navegador::${{ steps.gate.outcome }}::Abre el log del paso: el script has-e2e.sh falló."
+          exit 0
+
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: End to end (Behat)
+    needs: [unitarios, e2e_gate]
+    if: needs.e2e_gate.outputs.behat == 'true'
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 End to end con Behat (Moodle)" \
+            --que "Instala Moodle, copia tus plugins y ejecuta los escenarios Behat con un navegador Chrome real." \
+            --porque "Behat es el estándar de Moodle para probar que la interfaz funciona como espera un usuario."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mysqli, pdo_mysql, mbstring, xml, zip, gd, intl, soap, curl
+          coverage: none
+          ini-values: max_input_vars=5000
+          tools: composer:v2
+
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+      - uses: nanasess/setup-chromedriver@7e553dedcb968f1fde07d1566c39f3f97ea60b5b # v3.1.0
+
+      - name: Locale requerido por Moodle
+        run: |
+          sudo locale-gen en_AU.UTF-8
+          sudo update-locale
+
+      - name: Localizar / clonar Moodle core
+        run: |
+          chmod +x .github/scripts/*.sh
+          bash .github/scripts/moodle-env.sh
+
+      - name: Composer (Moodle)
+        if: env.MOODLE_LAYOUT != 'plugin'
+        run: composer install --working-dir "$MOODLE_DIR" --no-interaction --prefer-dist --no-progress
+
+      - name: Copiar plugins, app propia y features de proyecto al Moodle
+        if: env.MOODLE_LAYOUT != 'plugin'
+        run: bash .github/scripts/stage-custom-code.sh --behat
+
+      - name: Plugin único + Moodle (moodle-plugin-ci)
+        if: env.MOODLE_LAYOUT == 'plugin'
+        run: bash .github/scripts/plugin-ci-install.sh
+
+      # moodle-plugin-ci behat no acepta --format/--out: se corre run.php de Moodle con los
+      # mismos servidores que espera la config de moodle-plugin-ci (localhost:8000 y :4444).
+      - name: Behat plugin único
+        if: env.MOODLE_LAYOUT == 'plugin'
+        run: |
+          mkdir -p reports
+          set +e
+          chromedriver --port=4444 --url-base=/wd/hub > /tmp/chromedriver.log 2>&1 &
+          php -S localhost:8000 -t "$MOODLE_PUBLIC_DIR" > /tmp/moodle-behat-web.log 2>&1 &
+          sleep 2
+          php "$MOODLE_PUBLIC_DIR/admin/tool/behat/cli/run.php" \
+            --profile=chrome \
+            --tags="@${MOODLE_PLUGIN_COMPONENT}" \
+            --format=junit \
+            --out="$GITHUB_WORKSPACE/reports/behat-${MOODLE_PLUGIN_COMPONENT}"
+          STATUS=$?
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Config + Behat de cada local plugin y del proyecto
+        if: env.MOODLE_LAYOUT != 'plugin'
+        run: |
+          set +e
+          mkdir -p reports
+          STATUS=1
+          bash .github/scripts/create-db.sh
+          bash .github/scripts/write-config.sh http://127.0.0.1:8000 --behat
+          bash .github/scripts/moodle-cli.sh admin/cli/install_database.php \
+            --agree-license --fullname="CI" --shortname=ci \
+            --adminuser=admin --adminpass=Admin123! --adminemail=ci@example.com && STATUS=0
+
+          chromedriver --port=4444 --url-base=/wd/hub > /tmp/chromedriver.log 2>&1 &
+          php -S 127.0.0.1:8000 -t "$MOODLE_PUBLIC_DIR" > /tmp/moodle-behat-web.log 2>&1 &
+          php "$MOODLE_PUBLIC_DIR/admin/tool/behat/cli/init.php" || STATUS=1
+
+          mapfile -t PLUGIN_PATHS < <(bash .github/scripts/local-plugins.sh behat)
+          for plugin in "${PLUGIN_PATHS[@]}"; do
+            [ -z "$plugin" ] && continue
+            name=$(basename "$plugin")
+            echo "::group::Behat local_$name"
+            php "$MOODLE_PUBLIC_DIR/admin/tool/behat/cli/run.php" \
+              --profile=chrome \
+              --tags="@local_${name}" \
+              --format=junit \
+              --out="$GITHUB_WORKSPACE/reports/behat-${name}"
+            rc=$?
+            if [ $rc -ne 0 ]; then
+              # Si las features no llevan el tag, se corren por ruta.
+              php "$MOODLE_PUBLIC_DIR/admin/tool/behat/cli/run.php" \
+                --profile=chrome \
+                --feature="$MOODLE_PUBLIC_DIR/local/$name/tests/behat" \
+                --format=junit \
+                --out="$GITHUB_WORKSPACE/reports/behat-${name}"
+              rc=$?
+            fi
+            [ $rc -ne 0 ] && STATUS=1
+            echo "::endgroup::"
+          done
+
+          if [ -d "$MOODLE_PUBLIC_DIR/local/$PROJECT_BEHAT_COMPONENT/tests/behat" ]; then
+            echo "::group::Behat proyecto ($PROJECT_BEHAT_TAG)"
+            php "$MOODLE_PUBLIC_DIR/admin/tool/behat/cli/run.php" \
+              --profile=chrome \
+              --tags="$PROJECT_BEHAT_TAG" \
+              --format=junit \
+              --out="$GITHUB_WORKSPACE/reports/behat-project" || STATUS=1
+            echo "::endgroup::"
+          fi
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          chmod +x .github/scripts/*.sh
+          PLUGINS=$(bash .github/scripts/local-plugins.sh behat | xargs -r -n1 basename | tr '\n' ', ' | sed 's/,$//')
+          # Layout plugin: el repo es un solo componente (no hay local/*).
+          [ "${MOODLE_LAYOUT:-}" = plugin ] && PLUGINS="${MOODLE_PLUGIN_COMPONENT:-}"
+          ARGS=()
+          while IFS= read -r f; do
+            ARGS+=(--junit "$f")
+          done < <(find reports -name '*.xml' 2>/dev/null)
+          python3 .github/scripts/report.py \
+            --stack moodle \
+            --layer e2e \
+            --status "${STATUS:-1}" \
+            "${ARGS[@]}" \
+            --extra "Behat plugins: ${PLUGINS:-ninguno}; proyecto: ${PROJECT_BEHAT_TAG}."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: moodle-e2e-behat
+          path: |
+            reports/
+            /tmp/chromedriver.log
+            /tmp/moodle-behat-web.log
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  e2e_playwright:
+    name: End to end (Playwright)
+    needs: [unitarios, e2e_gate]
+    if: needs.e2e_gate.outputs.playwright == 'true'
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: "@@MYSQL_IMAGE@@"
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          @@MYSQL_EXTRA_OPTIONS@@
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 End to end con Playwright (Moodle)" \
+            --que "Instala Moodle con usuarios de prueba, lo sirve con php -S y ejecuta los specs de Playwright." \
+            --porque "Valida los flujos completos de la interfaz con un navegador moderno."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mysqli, pdo_mysql, mbstring, xml, zip, gd, intl, soap, curl
+          coverage: none
+          ini-values: max_input_vars=5000
+          tools: composer:v2
+
+      # Sin package-lock.json no se activa la caché: setup-node falla si el lock no existe.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('e2e/package-lock.json') != '' && 'npm' || '' }}
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Localizar / clonar Moodle core
+        run: |
+          chmod +x .github/scripts/*.sh
+          # --with-core: un repo de plugin único también necesita un Moodle servido.
+          bash .github/scripts/moodle-env.sh --with-core
+
+      - name: Composer (Moodle)
+        run: composer install --working-dir "$MOODLE_DIR" --no-interaction --prefer-dist --no-progress
+
+      - name: Copiar plugins y app propia al Moodle
+        run: bash .github/scripts/stage-custom-code.sh
+
+      - name: Instalar Moodle, sembrar usuarios y servir con php -S
+        run: |
+          bash .github/scripts/create-db.sh
+          bash .github/scripts/write-config.sh "$PORTAL_BASE_URL"
+          bash .github/scripts/moodle-cli.sh admin/cli/install_database.php \
+            --agree-license --fullname="CI Playwright" --shortname=ci-pw \
+            --adminuser=admin --adminpass="$PORTAL_ADMIN_PASSWORD" \
+            --adminemail=ci@example.com
+          php .github/scripts/create-playwright-users.php
+          PORT="${PORTAL_BASE_URL##*:}"
+          php -S "127.0.0.1:${PORT}" -t "$MOODLE_PUBLIC_DIR" > /tmp/moodle-playwright-web.log 2>&1 &
+          # Espera activa (antes: sleep 2 y un solo curl, que fallaba en runners lentos).
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null "$PORTAL_BASE_URL/login/index.php"; then
+              echo "Sitio arriba en $PORTAL_BASE_URL"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Moodle no respondió en $PORTAL_BASE_URL"
+          tail -n 40 /tmp/moodle-playwright-web.log || true
+          exit 1
+
+      - name: Instalar Playwright
+        working-directory: e2e
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npx playwright install --with-deps chromium
+
+      - name: Ejecutar Playwright
+        run: |
+          set +e
+          STATUS=1
+          CI=1 npm --prefix e2e test
+          rc=$?
+          [ $rc -eq 0 ] && STATUS=0
+          echo "STATUS=$STATUS" >> "$GITHUB_ENV"
+          exit "$STATUS"
+
+      - name: Resumen verbal
+        if: always()
+        run: |
+          python3 .github/scripts/report.py \
+            --stack moodle \
+            --layer e2e_playwright \
+            --status "${STATUS:-1}" \
+            --junit e2e/test-results/junit.xml \
+            --extra "Playwright chromium (Node ${NODE_VERSION}) con usuarios desechables; sin screenshots, video ni trace."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: moodle-e2e-playwright
+          path: |
+            e2e/test-results/junit.xml
+            e2e/playwright-report/
+            /tmp/moodle-playwright-web.log
+          if-no-files-found: ignore

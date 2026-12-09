@@ -168,6 +168,9 @@ artifacts:
 | `.specify/memory/security-guidelines.md` | Stack-specific security guidance copied from the selected preset |
 | `.specify/memory/stack-context.md` | Expanded constraints, anti-patterns, expected artifacts, and validation notes |
 | `.specify/init-options.json` | Existing init state extended with `stack` metadata |
+| `.specify/testing/` | Rendered testing kit, examples, checker, and `kit.json` (see [testing-kits.md](testing-kits.md)) |
+| `.github/workflows/tests.yml`, `.github/scripts/`, `e2e/` | Testing kit project files, written only when missing and when the integration is not `none` |
+| `.github/workflows/pr-hygiene.yml` (PHP stacks), `security.yml`, `conventional-commits.yml` | MAS gates that run on pull requests to `testing`, `master` and `main`; every stack except nestjs-react, and only when the integration is not `none` (nestjs-react validates commits inside `lint-gates.yml`) |
 
 The stack metadata in `.specify/init-options.json` should be machine-readable.
 A recommended shape is:
@@ -226,3 +229,44 @@ Users must not configure:
 
 The first MAS implementation must reject `--preset` together with `--stack`.
 Users who need additional preset composition require a later, explicit design.
+
+## Kit refresh: `specify init --here --force` over an existing project
+
+Running `specify init --here --force --stack <id> --integration <key>` in a
+project that already has `.specify/` refreshes what the kit owns and keeps what
+the project owns. Init prints a **Kit refresh** panel with three lists
+(updated, kept, already current) and, when something is still behind the kit,
+a **Not up to date** list. It only prints `Project ready.` when nothing is
+behind; otherwise it prints `Project initialized, but NOT up to date with the
+kit.`
+
+| What | Owner | On re-init |
+| --- | --- | --- |
+| `.specify/presets/mas-core`, `.specify/presets/mas-stack-<id>` | kit | Reinstalled (whole plan, in plan order) when the installed content differs from the bundled preset. Agent commands and skills are re-registered. |
+| `.specify/scripts`, `.specify/templates`, `.specify/reference`, `.specify/testing`, `.specify/semgrep`, `.specify/hygiene.yml`, `.specify/memory/{stack,stack-context,security-guidelines,language-policy}.md` | kit | Rewritten. |
+| `eslint.clean.config.mjs`, `.github/workflows/pr-hygiene.yml`, PR templates | kit | Rewritten; listed when they change. `CODEOWNERS` and `.gitignore` are merged, never replaced. |
+| `.github/workflows/security.yml` and `.github/workflows/conventional-commits.yml` (every stack except nestjs-react, whose skeleton ships its own; only when the integration is not `none`) | project after install | Written when missing. Updated only when it is still identical (CRLF ignored) to the previous kit copy in `.specify/templates/ci/security.yml` or `.specify/templates/ci/conventional-commits.yml`; otherwise kept and listed. |
+| `.specify/memory/constitution.md` | kit until amended | Replaced when it is an unmodified kit copy: its sha256 matches `.specify/memory/.constitution-template.json` or a known kit release (1.3.0 to 1.6.0). If the project amended it and its `**Version**` is lower than the kit's, it is kept, the kit's proposal is written to `.specify/memory/constitution.kit-<version>.md`, and init reports it as not up to date. Merge the proposal, set `**Version**` to the kit's version or higher, and run init again. An amended constitution whose version is already ≥ the kit's is kept without a warning. |
+| Testing-kit root files (`.github/workflows/*.yml`, `e2e/…`, `phpunit*.xml`, …) | project after install | Updated only when the file is still byte-identical (CRLF ignored) to the previous kit copy in `.specify/testing/project/`. Otherwise kept and listed with the path of the new kit version. Missing files are written, as before. |
+| nestjs-react skeleton tooling at the root (`eslint/`, `scripts/`, `.github/workflows/`, `.githooks/`, `templates/`, `eslint.config.js`, `knip*.json`, `quality-gates.json`, `.dependency-cruiser*.cjs`, `.oxlintrc.json`, `commitlint.config.mjs`, `tsconfig.base.json`, …) | project after copy | Same three-way rule against the previous `.specify/reference/`. New skeleton files are not copied. |
+| `specs/`, application code (`apps/`, `packages/`, `app/`, `classes/`, …), `package.json`, lockfiles, `quality-baseline.json`, `README.md`, `AGENTS.md` | project | Never touched. |
+
+Example (a v4 project created with the 1.5.0 kit):
+
+```text
+├── ● Install MAS presets (mas-core + mas-stack-nestjs-react (updated: mas-core, mas-stack-nestjs-react))
+├── ● Constitution setup (updated 1.5.0 → 1.6.0)
+└── ● Finalize (project ready)
+
+╭──── Kit refresh — specify 1.4.4+mas.5, constitution 1.6.0 ────╮
+│  Updated from the kit:                                         │
+│    • .specify/presets/mas-core (content differed from the kit) │
+│    • eslint/modularity.js (unmodified kit copy)                │
+│    • .specify/memory/constitution.md (1.5.0 → 1.6.0, ...)      │
+│  Kept (changed by the project):                                │
+│    • eslint.config.js — differs from the kit; the kit version  │
+│      is in .specify/reference/eslint.config.js                 │
+╰────────────────────────────────────────────────────────────────╯
+
+Project ready.
+```

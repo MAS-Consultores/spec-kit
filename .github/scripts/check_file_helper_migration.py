@@ -14,6 +14,13 @@ LOW_LEVEL_BOUNDARY_ALLOWLIST = {
     "src/specify_cli/file_helper.py",
     "src/specify_cli/_file_handles.py",
     "src/specify_cli/_file_policy.py",
+    # MAS kit installers (design/file-helper.md, "Migration guard"): they install and
+    # refresh kit files across a whole user project tree, with their own never-overwrite
+    # and CRLF-aware comparison rules, outside the trusted-root model of FileHelper.
+    "src/specify_cli/kit_refresh.py",
+    "src/specify_cli/mas.py",
+    "src/specify_cli/mas_components.py",
+    "src/specify_cli/mas_testing.py",
 }
 
 DIRECT_PATH_AND_FILE_METHODS = {

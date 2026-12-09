@@ -1,0 +1,190 @@
+# Mandatory components of cakephp2-mysql (single source, schema 1). Shared ones
+# (security-gate, phpmd, jscpd, testing-kit) come from presets/mas-core/components.yml.
+schema_version: 1
+stack: cakephp2-mysql
+# Legacy stack: a missing component is listed, not blocking (like security_full_mode).
+mode: report
+# Until the app has a controller layer, every check is PENDIENTE.
+applies_when: [app/Controller/AppController.php]
+gate_config:
+  semgrep_rules: [mas-security-cake.yml]
+  semgrep_packs: [p/php, p/owasp-top-ten]
+  security_full_mode: report
+  clean_langs: [php]
+components:
+  - id: cake-semgrep-rules
+    name: CakePHP Semgrep rules
+    category: sast
+    controls: [1, 2, 3, 4, 5]
+    tool: ".specify/semgrep/mas-security-cake.yml"
+    why: "Stack rules for Auth->allow(), query() concatenation, view echo without h(), literal salts and debug."
+    proof:
+      gate: check-security
+      semgrep_rules: [mas-cake-auth-allow, mas-cake-query-concat, mas-cake-view-echo-without-h, mas-cake-hardcoded-security-salt, mas-cake-debug-enabled]
+    evidence:
+      - file: .specify/semgrep/mas-security-cake.yml
+    docs:
+      - file: docs/mas/security-gate.md
+        contains: "| mas-security-cake.yml | `mas-cake-auth-allow` | ERROR | 1 |"
+
+  - id: cake-auth-component
+    name: AuthComponent, deny by default
+    category: security
+    controls: [1]
+    tool: "CakePHP AuthComponent in AppController::$components"
+    why: "Control 1: every action needs a session unless its controller declares it public with $this->Auth->allow()."
+    proof:
+      semgrep_rules: [mas-cake-auth-allow]
+      project_test: "testAction() without a session redirects to login"
+    evidence:
+      - contains: {path: app/Controller/AppController.php, pattern: "'Auth'\\s*=>"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "`AuthComponent` va en `AppController::$components`"
+      - stack_field: security_controls
+        contains: "Authorize privileged actions with `AuthComponent` server-side"
+
+  - id: cake-security-component
+    name: SecurityComponent (CSRF and form tampering)
+    category: security
+    controls: [2]
+    tool: "CakePHP SecurityComponent with csrfCheck; $this->request->requirePost('logout') and postLink() for state-changing links"
+    why: "Control 2: every mutation carries a CSRF token; logout and state changes only by POST."
+    proof:
+      semgrep_rules: [mas-cake-no-security-component, mas-cake-security-check-disabled, mas-cake-security-component-unloaded, mas-cake-unlocked-actions, mas-cake-logout-without-post]
+      project_test: "POST without token is black-holed"
+    evidence:
+      - contains: {path: app/Controller/AppController.php, pattern: "'Security'\\s*=>"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "`SecurityComponent` va en `$components` con `csrfCheck` activo"
+      - stack_field: security_controls
+        contains: "Enable `SecurityComponent`"
+
+  - id: cake-model-validation
+    name: Model validation and utf8mb4
+    category: security
+    controls: [3]
+    tool: "$validate rules with __() messages; utf8mb4 schema and database.php"
+    why: "Control 3: input is validated in the model and what validation accepts can be stored."
+    proof:
+      semgrep_rules: [mas-cake-query-concat]
+      project_test: "model validation rejects each invalid input with its message"
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "las reglas van en `$validate` del modelo"
+
+  - id: cake-output-escaping
+    name: h() on every dynamic value
+    category: security
+    controls: [4]
+    tool: "CakePHP h() helper"
+    why: "Control 4: output escaping in views, elements, layouts and emails."
+    proof:
+      semgrep_rules: [mas-cake-view-echo-without-h]
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "`h()` en cada valor dinámico"
+      - stack_field: security_controls
+        contains: "Use the `h()` helper"
+
+  - id: cake-secrets-from-env
+    name: Salt, cipherSeed and debug from the environment
+    category: security
+    controls: [5, 8]
+    tool: "getenv() for Security.salt, Security.cipherSeed and debug: getenv('CAKE_SECURITY_SALT'), getenv('CAKE_CIPHER_SEED'), getenv('CAKE_DEBUG') in app/Config/core.php; cake-env.sh in CI"
+    why: "Controls 5 and 8: no real secret in core.php and debug 0 unless the environment says otherwise."
+    proof:
+      semgrep_rules: [mas-cake-hardcoded-security-salt, mas-cake-debug-enabled]
+      kit_tests:
+        - tests/test_mas_security_gate.py::test_d29_13_cake_env_generates_salt_and_seed_when_unset
+    evidence:
+      - contains: {path: app/Config/core.php, pattern: "getenv\\(\\s*'CAKE_SECURITY_SALT'"}
+      - contains: {path: app/Config/core.php, pattern: "getenv\\(\\s*'CAKE_DEBUG'"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "Configure::write('debug', (int)getenv('CAKE_DEBUG'))"
+      - stack_field: security_controls
+        contains: "Read `debug` from the environment with 0 as the default"
+
+  - id: cake-session-cookies
+    name: Secure, HttpOnly, SameSite session cookie
+    category: security
+    controls: [6]
+    tool: "Configure::write('Session', ...) with session.cookie_secure and session.cookie_httponly"
+    why: "Control 6 (decision t35u): Secure and __Host- in production; off only over local HTTP."
+    proof:
+      project_test: "login Set-Cookie carries secure and httponly"
+    evidence:
+      - contains: {path: app/Config/core.php, pattern: "session\\.cookie_httponly"}
+      - contains: {path: app/Config/core.php, pattern: "session\\.cookie_secure"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "`session.cookie_secure` en 1"
+      - stack_field: security_controls
+        contains: "`session.cookie_secure` and `session.cookie_httponly`"
+
+  - id: cake-login-throttle
+    name: Login throttling with a Cache counter
+    category: security
+    controls: [7]
+    tool: "Cache counter per user and IP with TTL (Component or UsersController::login)"
+    why: "Control 7 (decision t35u): login throttling is mandatory in every stack."
+    proof:
+      project_test: "attempt N+1 is rejected even with the right password"
+    evidence:
+      - contains: {path: ["app/Controller/**/*.php", "app/Lib/**/*.php"], pattern: "(?i)throttl"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "**Throttling del login**: un contador por usuario e IP en `Cache`"
+      - stack_field: security_controls
+        contains: "Throttle login per user and client IP with a `Cache` counter"
+
+  - id: cake-password-hasher
+    name: Blowfish or password_hash for credentials
+    category: security
+    tool: "Security::hash($pwd, 'blowfish') / BlowfishPasswordHasher, one hasher for AuthComponent and User::beforeSave"
+    why: "Credentials are never md5/sha1; the hasher is configured in one place."
+    proof:
+      semgrep_rules: [mas-cake-password-overwrite]
+    evidence:
+      - contains: {path: ["app/Model/**/*.php", "app/Controller/AppController.php"], pattern: "(?i)blowfish|password_hash"}
+    docs:
+      - stack_field: security_controls
+        contains: "Hash credentials with `Security::hash($pwd, 'blowfish')`"
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "el hasher de contraseñas se define una vez"
+
+  - id: cake-security-log
+    name: Security log channel
+    category: security
+    controls: [9]
+    tool: "CakeLog::write('security', ...) on failed login, throttle, blackHole and isAuthorized() denials"
+    why: "Control 9: denials and failed logins leave a trace without the password."
+    proof:
+      project_test: "failed login writes to the security log"
+    evidence:
+      - contains: {path: ["app/Controller/**/*.php", "app/Lib/**/*.php", "app/Model/**/*.php"], pattern: "CakeLog::write\\(\\s*'security'"}
+    docs:
+      - file: presets/mas-stack-cakephp2-mysql/templates/mas-stack-cakephp2-mysql.md
+        contains: "`CakeLog::write('security', ...)`"
+
+  - id: cake-phpcs
+    name: phpcs gate (CakePHP 2 conventions plus compatible PSR-12 rules)
+    category: quality
+    tool: "phpcs 3.13 with .specify/templates/phpcs.xml (MAS-CakePHP2 ruleset)"
+    why: "Decision 2026-11-30: phpcs is a mandatory gate in CakePHP. Plain PSR-12 fights CakePHP 2 conventions (tabs, K&R braces, no namespaces) and the CakePHP 2 standard does not run on phpcs 3, so the kit ships a ruleset with both. Only added lines count."
+    proof:
+      gate: "check-static (pr-hygiene.yml, static_gates: phpcs)"
+      kit_tests:
+        - tests/test_mas_static_gates.py::test_d31_02_phpcs_counts_only_added_lines
+        - tests/test_mas_static_gates.py::test_d31_03_kit_phpcs_rulesets_flag_real_violations
+    evidence:
+      - file: .specify/templates/phpcs.xml
+      - contains: {path: .specify/hygiene.yml, pattern: "^  - \"phpcs\""}
+      - contains: {path: .github/workflows/pr-hygiene.yml, pattern: "check-static\\.sh"}
+    docs:
+      - stack_field: hygiene_tools
+        contains: "CakePHP 2 conventions plus the compatible PSR-12 rules"
+      - file: docs/mas/clean-code-gate.md
+        contains: "MAS-CakePHP2"

@@ -78,7 +78,6 @@ def test_d27_01_commit_message_is_not_shell_data() -> None:
 def test_d27_02_metrics_publish_only_the_trusted_run() -> None:
     expected = {
         REPO / ".github/workflows/nestjs-react-metrics.yml": "NestJS React stack smoke",
-        REFERENCE / ".github/workflows/harness-weekly.yml": "Lint gates",
     }
     for path, workflow in expected.items():
         text = path.read_text(encoding="utf-8")

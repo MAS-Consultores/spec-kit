@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suite UNITARIA aislada del plugin (sin core, sin BD). La ejecuta el job "unitarios".
+  El kit no corre el PHPUnit del core: lo que necesita BD, capabilities o eventos se prueba
+  en Behat (tests/behat) o Playwright (e2e/), no aquí.
+
+  Local:  vendor/bin/phpunit -c public/local/ejemplo/tests/phpunit.xml
+-->
+<!-- Sin xsi:noNamespaceSchemaLocation: el mismo XML vale para PHPUnit 9.6 (Moodle 3) y 12 (Moodle 5.3). -->
+<phpunit bootstrap="bootstrap.php"
+         colors="true"
+         cacheResult="false"
+         failOnWarning="false"
+         beStrictAboutTestsThatDoNotTestAnything="false">
+    <testsuites>
+        <testsuite name="local_ejemplo">
+            <directory suffix="_test.php">.</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

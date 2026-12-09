@@ -1,0 +1,122 @@
+<?xml version="1.0"?>
+<ruleset name="mas-clean-php-cakephp2"
+         xmlns="https://phpmd.org/xml/ruleset/1.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="https://phpmd.org/xml/ruleset/1.0.0 https://phpmd.org/xml/ruleset_xml_schema_1.0.0.xsd">
+    <description>Clean code for CakePHP 2 on the diff (findings are informational; the tool must run). Cake 2 has no namespaces and uses static registries.</description>
+    <exclude-pattern>*/app/tmp/*</exclude-pattern>
+    <exclude-pattern>*/lib/Cake/*</exclude-pattern>
+    <exclude-pattern>*/app/Vendor/*</exclude-pattern>
+    <exclude-pattern>*/vendors/*</exclude-pattern>
+
+    <!-- cleancode -->
+    <rule ref="rulesets/cleancode.xml">
+        <!-- ElseExpression: style preference; an else is not a defect. -->
+        <exclude name="ElseExpression"/>
+        <!-- StaticAccess: CakePHP 2 exposes its API through static calls. -->
+        <exclude name="StaticAccess"/>
+        <!-- MissingImport: CakePHP 2 classes are global, not imported. -->
+        <exclude name="MissingImport"/>
+    </rule>
+
+    <!-- codesize: thresholds match the nestjs ESLint gate (complexity 10, 60 lines per function). -->
+    <rule ref="rulesets/codesize.xml">
+        <!-- CyclomaticComplexity: tuned below. -->
+        <exclude name="CyclomaticComplexity"/>
+        <!-- NPathComplexity: tuned below. -->
+        <exclude name="NPathComplexity"/>
+        <!-- ExcessiveMethodLength: tuned below. -->
+        <exclude name="ExcessiveMethodLength"/>
+        <!-- ExcessiveClassLength: tuned below. -->
+        <exclude name="ExcessiveClassLength"/>
+        <!-- ExcessiveParameterList: tuned below. -->
+        <exclude name="ExcessiveParameterList"/>
+        <!-- TooManyPublicMethods: tuned below. -->
+        <exclude name="TooManyPublicMethods"/>
+        <!-- TooManyMethods: tuned below. -->
+        <exclude name="TooManyMethods"/>
+        <!-- ExcessiveClassComplexity: tuned below. -->
+        <exclude name="ExcessiveClassComplexity"/>
+    </rule>
+    <rule ref="rulesets/codesize.xml/CyclomaticComplexity">
+        <properties>
+            <property name="reportLevel" value="10"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/NPathComplexity">
+        <properties>
+            <property name="minimum" value="200"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/ExcessiveMethodLength">
+        <properties>
+            <property name="minimum" value="60"/>
+            <property name="ignore-whitespace" value="true"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/ExcessiveClassLength">
+        <properties>
+            <property name="minimum" value="400"/>
+            <property name="ignore-whitespace" value="true"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/ExcessiveParameterList">
+        <properties>
+            <property name="minimum" value="5"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/TooManyPublicMethods">
+        <properties>
+            <property name="maxmethods" value="15"/>
+            <property name="ignorepattern" value="(^(set|get|is|has|with))i"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/TooManyMethods">
+        <properties>
+            <property name="maxmethods" value="25"/>
+            <property name="ignorepattern" value="(^(set|get|is|has|with))i"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/codesize.xml/ExcessiveClassComplexity">
+        <properties>
+            <property name="maximum" value="50"/>
+        </properties>
+    </rule>
+
+    <!-- design -->
+    <rule ref="rulesets/design.xml">
+    </rule>
+
+    <!-- naming -->
+    <rule ref="rulesets/naming.xml">
+        <!-- ShortVariable: tuned below. -->
+        <exclude name="ShortVariable"/>
+        <!-- LongVariable: tuned below. -->
+        <exclude name="LongVariable"/>
+        <!-- ShortMethodName: tuned below. -->
+        <exclude name="ShortMethodName"/>
+    </rule>
+    <rule ref="rulesets/naming.xml/ShortVariable">
+        <properties>
+            <property name="minimum" value="3"/>
+            <property name="exceptions" value="id,e,i,j,k,to,db,ok"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/naming.xml/LongVariable">
+        <properties>
+            <property name="maximum" value="30"/>
+        </properties>
+    </rule>
+    <rule ref="rulesets/naming.xml/ShortMethodName">
+        <properties>
+            <property name="minimum" value="3"/>
+            <property name="exceptions" value="up,id,to"/>
+        </properties>
+    </rule>
+
+    <!-- unusedcode -->
+    <rule ref="rulesets/unusedcode.xml">
+        <!-- UnusedFormalParameter: CakePHP 2 callbacks (beforeValidate($options), afterFind($results, $primary)) have a fixed signature. -->
+        <exclude name="UnusedFormalParameter"/>
+    </rule>
+</ruleset>

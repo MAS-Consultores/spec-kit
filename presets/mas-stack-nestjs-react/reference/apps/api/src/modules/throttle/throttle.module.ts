@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { configNumber } from "../../config/read.js";
 import { PlatformModule } from "../platform/index.js";
 import { PrismaModule } from "../prisma/index.js";
+import { CREDENTIALS_THROTTLER, sensitiveKind } from "./sensitive.decorators.js";
 import { DbThrottlerStorage } from "./throttle.service.js";
 import { ThrottleRepository } from "./throttle.repository.js";
 
@@ -13,9 +14,7 @@ import { ThrottleRepository } from "./throttle.repository.js";
   providers: [ThrottleRepository, DbThrottlerStorage],
   exports: [DbThrottlerStorage],
 })
-class ThrottleStorageModule {
-  readonly label = "throttle-storage";
-}
+class ThrottleStorageModule {}
 
 @Module({
   imports: [
@@ -30,6 +29,13 @@ class ThrottleStorageModule {
             ttl: 60_000,
             limit: configNumber(config, "LOGIN_THROTTLE_LIMIT"),
           },
+          {
+            // Per client IP, only on SensitiveThrottle("credentials") routes (POST /auth/login).
+            name: CREDENTIALS_THROTTLER,
+            ttl: 60_000,
+            limit: configNumber(config, "LOGIN_IP_THROTTLE_LIMIT"),
+            skipIf: (context) => sensitiveKind(context) !== "credentials",
+          },
         ],
         storage,
       }),
@@ -38,6 +44,4 @@ class ThrottleStorageModule {
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
   exports: [ThrottlerModule],
 })
-export class ThrottleModule {
-  readonly label = "throttle";
-}
+export class ThrottleModule {}

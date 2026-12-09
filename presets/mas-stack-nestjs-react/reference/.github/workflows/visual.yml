@@ -9,8 +9,6 @@ concurrency:
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * *"
 
 jobs:
   visual:
@@ -32,21 +30,52 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Enable Corepack without writing to /usr
+        # Node 25+ ya no trae corepack; pnpm sale de packageManager.
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Visual policy
         run: node scripts/check-visual-policy.mjs
 
       - name: Install Chromium
+        id: chromium
         run: pnpm --filter @demo/web exec playwright install chromium
 
       - name: Compare opted-in screens
+        id: compare
         run: pnpm --filter @demo/web exec playwright test --config playwright.visual.config.ts
         env:
           CI: "true"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "👁️ Visual regression: capturas de pantallas" \
+            --que "Abre en un navegador las pantallas marcadas para regresión visual y compara su captura con la imagen de referencia guardada en el repositorio." \
+            --porque "Detecta cambios de aspecto que ningún test funcional ve (un botón movido, un estilo roto). Solo participan las pantallas que el equipo decidió proteger." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "~Instalación de Chromium (Playwright)::${{ steps.chromium.outcome }}::Suele ser un problema de red: vuelve a lanzar el job." \
+            --paso "Comparación de las pantallas protegidas::${{ steps.compare.outcome }}::Si el cambio de aspecto es intencional, regenera las capturas de referencia (playwright test --update-snapshots) y commitéalas; si no, corrige el estilo."
+          exit 0

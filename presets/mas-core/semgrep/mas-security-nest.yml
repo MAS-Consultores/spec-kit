@@ -1,0 +1,104 @@
+# MAS security rules for NestJS + React. ERROR blocks the security gate.
+# Constitution principle I and .specify/memory/stack.md ("Controles de seguridad nativos").
+# A deliberate exception carries `// nosemgrep: <rule-id> -- <reason>` on the line.
+rules:
+  - id: mas-nest-handler-without-access-metadata
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      HTTP handler without @Public(), @Authenticated(), or @Can(). Every handler
+      declares its access (principle I control 1; scripts/check-casl.ts).
+    paths:
+      exclude: ["*.spec.ts", "*.e2e.ts", "*/test/*", "*/lint-fixtures/*", "*/fixtures/*"]
+    patterns:
+      - pattern-inside: |
+          @Controller(...)
+          class $C { ... }
+      - pattern: |
+          @$HTTP(...)
+          $M(...) { ... }
+      - metavariable-regex:
+          metavariable: $HTTP
+          regex: ^(Get|Post|Put|Patch|Delete|All|Options|Head)$
+      - pattern-not: |
+          @Public()
+          $M(...) { ... }
+      - pattern-not: |
+          @Authenticated()
+          $M(...) { ... }
+      - pattern-not: |
+          @Can(...)
+          $M(...) { ... }
+  - id: mas-nest-public-endpoint
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      @Public() handler: anyone can call it without a session. The gate only lists
+      it (WARNING, K1); the PR says why it is public and what it returns, and a
+      spec proves an anonymous call gets only that (principle I control 1).
+    paths:
+      exclude: ["*.spec.ts", "*.e2e.ts", "*/test/*", "*/lint-fixtures/*", "*/fixtures/*"]
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              @Controller(...)
+              class $C { ... }
+          - pattern: |
+              @Public()
+              $M(...) { ... }
+      - pattern: |
+          @Public()
+          @Controller(...)
+          class $C { ... }
+      - pattern: |
+          @Controller(...)
+          @Public()
+          class $C { ... }
+  - id: mas-nest-cookie-without-flags
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Cookie options without `secure` (or without `httpOnly`). Session and auth cookies
+      are HttpOnly, SameSite, and Secure with the __Host- prefix in production
+      (principle I control 6).
+    paths:
+      exclude: ["*.spec.ts", "*.e2e.ts", "*/test/*", "*/lint-fixtures/*", "*/fixtures/*", "*/e2e/*"]
+    pattern-either:
+      - pattern: $RES.cookie($NAME, $VALUE)
+      - patterns:
+          - pattern: $RES.cookie($NAME, $VALUE, {...})
+          - pattern-not: '$RES.cookie($NAME, $VALUE, {..., secure: $S, ...})'
+      - patterns:
+          - pattern: '{..., sameSite: $SS, ...}'
+          - pattern-not: '{..., secure: $S, ...}'
+          - pattern-not-inside: $RES.clearCookie(...)
+      - pattern: '$RES.cookie($NAME, $VALUE, {..., httpOnly: false, ...})'
+  - id: mas-nest-dangerously-set-inner-html
+    languages: [typescript]
+    severity: ERROR
+    message: dangerouslySetInnerHTML renders raw HTML. Render text, or sanitize on the server and justify it in the plan (principle I control 4).
+    paths:
+      exclude: ["*.spec.tsx", "*.test.tsx", "*/lint-fixtures/*", "*/fixtures/*"]
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={$X} />
+      - pattern: <$EL dangerouslySetInnerHTML={$X}>...</$EL>
+      - pattern: '{..., dangerouslySetInnerHTML: $X, ...}'
+  - id: mas-nest-stack-in-response
+    languages: [typescript]
+    severity: ERROR
+    message: A response carries an error stack. Production responses never include traces (principle I control 8).
+    paths:
+      exclude: ["*.spec.ts", "*.e2e.ts", "*/test/*"]
+    pattern-either:
+      - pattern: '$RES.json(<... $E.stack ...>)'
+      - pattern: '$RES.send(<... $E.stack ...>)'
+      - pattern: '$RES.status($C).json(<... $E.stack ...>)'
+      - pattern: '$RES.status($C).send(<... $E.stack ...>)'
+      - pattern: '{..., stack: $E.stack, ...}'
+  - id: mas-nest-no-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Do not call eval or new Function.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)

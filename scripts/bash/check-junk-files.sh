@@ -45,11 +45,17 @@ while IFS= read -r path; do
       esac
       ;;
   esac
-  for prefix in $data_paths; do
-    case "$path" in
-      ${prefix}*|*/${prefix}*) blocked=1 ;;
-    esac
-  done
+  # Marcadores que solo mantienen la carpeta en git (.gitignore, .gitkeep, empty) no son datos.
+  case "$base" in
+    .gitignore|.gitkeep|empty) ;;
+    *)
+      for prefix in $data_paths; do
+        case "$path" in
+          ${prefix}*|*/${prefix}*) blocked=1 ;;
+        esac
+      done
+      ;;
+  esac
   case "$base" in
     PRD-*.md)
       case "$path" in

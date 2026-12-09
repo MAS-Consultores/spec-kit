@@ -1,0 +1,24 @@
+{
+  "name": "@@E2E_PACKAGE_NAME@@",
+  "private": true,
+  "description": "Suite Playwright del proyecto (kit de testing MAS). Los scripts usan node -e + npm_package_json para localizar scripts/npm-invoke.cjs sin depender del cwd (PowerShell sobre rutas UNC \\\\wsl.localhost cae en C:\\Windows).",
+  "engines": {
+    "node": ">=@@NODE_MAJOR@@"
+  },
+  "scripts": {
+    "playwright": "node -e \"const{spawnSync}=require('child_process');const p=require('path');const j=process.env.npm_package_json;if(!j){console.error('[e2e] Usa npm run.');process.exit(1);}const inv=p.join(p.dirname(j),'scripts','npm-invoke.cjs');const st=spawnSync(process.execPath,[inv,...process.argv.slice(1)],{stdio:'inherit',env:process.env});process.exit(st.status===null?1:st.status);\" --",
+    "test": "node -e \"const{spawnSync}=require('child_process');const p=require('path');const j=process.env.npm_package_json;if(!j){console.error('[e2e] Usa npm run.');process.exit(1);}const inv=p.join(p.dirname(j),'scripts','npm-invoke.cjs');const st=spawnSync(process.execPath,[inv,'test',...process.argv.slice(1)],{stdio:'inherit',env:process.env});process.exit(st.status===null?1:st.status);\" --",
+    "test:headed": "npm run test -- --headed",
+    "test:ui": "npm run test -- --ui",
+    "codegen": "npm run playwright -- codegen",
+    "storage:login": "npm run test -- tests/auth.spec.ts",
+    "storage:save": "npm run playwright -- codegen --save-storage=./storageState.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "list": "npm run test -- --list"
+  },
+  "devDependencies": {
+    "@playwright/test": "^@@PLAYWRIGHT_VERSION@@",
+    "@types/node": "^@@NODE_MAJOR@@.0.0",
+    "typescript": "^@@TYPESCRIPT_VERSION@@"
+  }
+}

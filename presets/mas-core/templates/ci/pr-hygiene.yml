@@ -10,6 +10,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+    branches: [testing, master, main]
 
 jobs:
   pr-hygiene:
@@ -32,8 +33,14 @@ jobs:
         run: |
           set -euo pipefail
           base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
+          # Cada revisión se anota con `gate` para el resumen del job (ci-summary.sh). Todas
+          # corren aunque una falle, así el resumen lista de una vez todo lo que hay que corregir.
+          gates_file="${RUNNER_TEMP}/ci-gates.tsv"
+          : > "${gates_file}"
+          failed=0
+          gate() { bash .specify/scripts/bash/ci-summary.sh gate "${gates_file}" "$@"; }
           if [ -z "${base}" ]; then
-            echo "no se pudo calcular merge-base" >&2
+            gate "Cálculo del diff contra la rama base" "Comprueba que la rama base del PR exista y vuelve a lanzar el check." -- bash -c 'echo "no se pudo calcular merge-base" >&2; exit 1' || true
             exit 1
           fi
           tmp="$(mktemp -d)"
@@ -56,28 +63,98 @@ jobs:
             evidence="--evidence"
           fi
           # shellcheck disable=SC2086
-          bash .specify/scripts/bash/check-pr-body.sh --title "${PR_TITLE}" ${evidence} "${tmp}/body"
-          bash .specify/scripts/bash/check-pr-size.sh --config .specify/hygiene.yml --numstat "${tmp}/numstat" --labels "${PR_LABELS}" --body "${tmp}/body"
-          bash .specify/scripts/bash/check-junk-files.sh --config .specify/hygiene.yml --names "${tmp}/added"
-          bash .specify/scripts/bash/check-tests-in-diff.sh --config .specify/hygiene.yml --numstat "${tmp}/numstat"
-          bash .specify/scripts/bash/check-base-branch.sh --config .specify/hygiene.yml
-          bash .specify/scripts/bash/check-debug-leftovers.sh --config .specify/hygiene.yml --diff "${tmp}/diff" --deleted "${tmp}/deleted"
-          if ! command -v phpmd >/dev/null 2>&1; then
-            curl -fsSL -o /tmp/phpmd https://github.com/phpmd/phpmd/releases/download/2.15.0/phpmd.phar
-            chmod +x /tmp/phpmd
-            echo '#!/bin/sh' > /tmp/phpmd-bin
-            echo 'exec php /tmp/phpmd "$@"' >> /tmp/phpmd-bin
-            chmod +x /tmp/phpmd-bin
-            sudo mv /tmp/phpmd-bin /usr/local/bin/phpmd || mv /tmp/phpmd-bin "$HOME/.local/bin/phpmd"
+          gate "Cuerpo del PR" "Completa las secciones de la plantilla del PR (qué y por qué, cómo se validó, riesgos y rollback) y edita el PR; el check se vuelve a correr solo." -- bash .specify/scripts/bash/check-pr-body.sh --title "${PR_TITLE}" ${evidence} "${tmp}/body" || failed=1
+          gate "Tamaño del PR" "Parte el cambio en PRs más chicos; si de verdad no se puede, pon la etiqueta pr-grande-justificado y explica el motivo en el cuerpo del PR." -- bash .specify/scripts/bash/check-pr-size.sh --config .specify/hygiene.yml --numstat "${tmp}/numstat" --labels "${PR_LABELS}" --body "${tmp}/body" || failed=1
+          gate "Archivos basura o de datos" "Saca del PR los archivos que lista el mensaje (respaldos, volcados, datos, temporales) y agrégalos al .gitignore." -- bash .specify/scripts/bash/check-junk-files.sh --config .specify/hygiene.yml --names "${tmp}/added" || failed=1
+          gate "Tests junto al código nuevo" "Agrega o actualiza tests para el código de producción que cambia el PR." -- bash .specify/scripts/bash/check-tests-in-diff.sh --config .specify/hygiene.yml --numstat "${tmp}/numstat" || failed=1
+          gate "Rama de destino del PR" "Abre el PR hacia la rama permitida; la lista está en integration_refs de .specify/hygiene.yml." -- bash .specify/scripts/bash/check-base-branch.sh --config .specify/hygiene.yml || failed=1
+          gate "Depuración olvidada (var_dump, console.log, dd...)" "Quita de las líneas nuevas las instrucciones de depuración que indica el mensaje." -- bash .specify/scripts/bash/check-debug-leftovers.sh --config .specify/hygiene.yml --diff "${tmp}/diff" --deleted "${tmp}/deleted" || failed=1
+          install_tools() (
+            set -e
+            if ! command -v phpmd >/dev/null 2>&1; then
+              curl -fsSL -o /tmp/phpmd https://github.com/phpmd/phpmd/releases/download/2.15.0/phpmd.phar
+              chmod +x /tmp/phpmd
+              echo '#!/bin/sh' > /tmp/phpmd-bin
+              echo 'exec php /tmp/phpmd "$@"' >> /tmp/phpmd-bin
+              chmod +x /tmp/phpmd-bin
+              sudo mv /tmp/phpmd-bin /usr/local/bin/phpmd || mv /tmp/phpmd-bin "$HOME/.local/bin/phpmd"
+            fi
+            if ! command -v jscpd >/dev/null 2>&1; then
+              npm install -g jscpd@4.0.5
+            fi
+            if grep -A20 '^clean_langs:' .specify/hygiene.yml | grep -q '"js"'; then
+              # ESLint is required for the front. eslint.clean.config.mjs imports
+              # sonarjs and the TypeScript parser from the project, so install the
+              # project dependencies plus the gate plugins into node_modules.
+              npm install --no-save --no-audit --no-fund eslint@9.39.1 eslint-plugin-sonarjs@3.0.1 typescript-eslint@8.46.2
+            fi
+          )
+          export -f install_tools
+          git diff --diff-filter=d --name-only "${base}..HEAD" > "${tmp}/names"
+          if gate "~Preparación de las herramientas de análisis (PHPMD, jscpd, ESLint)" "Es un problema de red o de versiones al instalar las herramientas: vuelve a lanzar el job y, si persiste, revisa el log del paso." -- install_tools; then
+            gate "Código limpio en las líneas nuevas" "Corrige los hallazgos (PHPMD, ESLint, duplicación) en las líneas que agrega el PR; puedes repetirlo en local con .specify/scripts/bash/check-clean-diff.sh." -- bash .specify/scripts/bash/check-clean-diff.sh --config .specify/hygiene.yml --names "${tmp}/names" --diff "${tmp}/diff" --root . || failed=1
+          else
+            failed=1
           fi
-          if ! command -v jscpd >/dev/null 2>&1; then
-            npm install -g jscpd@4.0.5
-          fi
-          if grep -q 'clean_langs:' .specify/hygiene.yml && grep -A20 '^clean_langs:' .specify/hygiene.yml | grep -q '"js"'; then
-            npm install -g eslint@9.39.1 eslint-plugin-sonarjs@3.0.1 eslint-formatter-unix@9.0.1
-          fi
-          git diff --name-only "${base}..HEAD" > "${tmp}/names"
-          bash .specify/scripts/bash/check-clean-diff.sh --config .specify/hygiene.yml --names "${tmp}/names" --diff "${tmp}/diff" --root .
           if grep -q '^entrypoint_kind: moodle' .specify/hygiene.yml; then
-            bash .specify/scripts/bash/check-moodle-entrypoints.sh --names "${tmp}/added" --root .
+            gate "Puntos de entrada de Moodle" "Los archivos PHP nuevos de Moodle deben empezar con el guard defined MOODLE_INTERNAL o ser un punto de entrada declarado." -- bash .specify/scripts/bash/check-moodle-entrypoints.sh --names "${tmp}/added" --root . || failed=1
+            # H15: a changed db/install.xml on an existing plugin needs its db/upgrade.php step.
+            gate "Pasos de upgrade de Moodle" "Si cambias db/install.xml de un plugin existente, agrega el paso correspondiente en db/upgrade.php." -- bash .specify/scripts/bash/check-moodle-upgrade.sh --names "${tmp}/names" --added "${tmp}/added" --root . || failed=1
           fi
+          # Shared starter files the PR modifies (shared_globs): warning only.
+          git diff --diff-filter=M --name-only "${base}..HEAD" > "${tmp}/modified"
+          gate "Archivos compartidos del starter (solo aviso)" "Solo avisa: revisa que el cambio a archivos compartidos sea intencional." -- bash .specify/scripts/bash/check-shared-files.sh --config .specify/hygiene.yml --modified "${tmp}/modified" || failed=1
+          exit "${failed}"
+
+      - name: Static analysis gates (static_gates in .specify/hygiene.yml)
+        id: static
+        # phpcs (added lines only), Larastan level 6 (baseline only shrinks) and
+        # tsc --noEmit. They block in every stack. Same script runs locally.
+        shell: bash
+        run: |
+          set -euo pipefail
+          gates="$(awk '/^static_gates:[[:space:]]*$/ {on=1; next} on && /^[^[:space:]-]/ {exit} on {gsub(/[-" ]/, ""); print}' .specify/hygiene.yml)"
+          if [ -z "${gates}" ]; then
+            echo "INFORMA: static_gates vacio; no hay gates estaticos"
+            exit 0
+          fi
+          scripts=.specify/scripts/bash
+          if [ ! -f "${scripts}/check-static.sh" ]; then
+            scripts=.specify/presets/mas-core/scripts/bash
+          fi
+          bin="$(composer global config bin-dir --absolute 2>/dev/null)"
+          export PATH="${bin}:${PATH}"
+          if printf '%s\n' "${gates}" | grep -qx phpcs && [ ! -x vendor/bin/phpcs ]; then
+            if grep -q '^entrypoint_kind: moodle' .specify/hygiene.yml; then
+              composer global config --no-interaction allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+              composer global require --no-interaction --no-progress moodlehq/moodle-cs:3.9.2
+            else
+              composer global require --no-interaction --no-progress squizlabs/php_codesniffer:3.13.6
+            fi
+          fi
+          if printf '%s\n' "${gates}" | grep -qx larastan && [ ! -x vendor/bin/phpstan ]; then
+            composer install --no-interaction --no-progress --prefer-dist
+          fi
+          if printf '%s\n' "${gates}" | grep -qx tsc && [ ! -x node_modules/.bin/tsc ]; then
+            npm ci --no-audit --no-fund
+          fi
+          base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}")"
+          tmp="$(mktemp -d)"
+          git diff --diff-filter=d --name-only "${base}..HEAD" > "${tmp}/names"
+          git diff --unified=0 "${base}..HEAD" > "${tmp}/diff"
+          bash "${scripts}/check-static.sh" --config .specify/hygiene.yml --names "${tmp}/names" --diff "${tmp}/diff" --root .
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🧹 PR hygiene: higiene del PR" \
+            --que "Revisa solo lo que cambia tu PR: que el cuerpo tenga sus secciones, que el tamaño sea razonable, que no se suban archivos basura o de datos, que el código nuevo traiga tests, que el PR vaya a la rama correcta, que no queden depuraciones olvidadas y que las líneas nuevas cumplan código limpio y análisis estático." \
+            --porque "Son las revisiones mecánicas que haría una persona en el code review. Si las hace la máquina primero, el review humano se dedica al diseño y no a detalles, y el repositorio no acumula deuda." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "Análisis estático (phpcs, Larastan, tsc)::${{ steps.static.outcome }}::Corrige los errores de phpcs, Larastan o tsc en las líneas nuevas; el mismo análisis corre en local con .specify/scripts/bash/check-static.sh."
+          exit 0
