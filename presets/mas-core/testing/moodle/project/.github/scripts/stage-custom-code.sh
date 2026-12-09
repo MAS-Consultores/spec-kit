@@ -4,7 +4,6 @@
 #   public/local/<plugin>  (o local/<plugin>)  → $MOODLE_PUBLIC_DIR/local/<plugin>
 #   repo de plugin único   (MOODLE_LAYOUT=plugin) → $MOODLE_PUBLIC_DIR/<dir del tipo>/<nombre>
 #   $CUSTOM_APP_DIR        (opcional)          → $MOODLE_PUBLIC_DIR/<basename>
-#   tests/integration/                         → $MOODLE_DIR/tests/integration
 #   tests/behat/*.feature  (solo con --behat)  → $MOODLE_PUBLIC_DIR/local/$PROJECT_BEHAT_COMPONENT/tests/behat
 #
 # Si el checkout YA es el Moodle (origen == destino) no copia nada.
@@ -136,16 +135,7 @@ if [ -n "${CUSTOM_APP_DIR:-}" ]; then
   fi
 fi
 
-# 3) Tests de integración del proyecto (advanced_testcase contra el core).
-if [ -d "$WORKSPACE/tests/integration" ]; then
-  if ! same_path "$WORKSPACE/tests/integration" "$MOODLE_DIR/tests/integration"; then
-    mkdir -p "$MOODLE_DIR/tests/integration"
-    cp -a "$WORKSPACE/tests/integration/." "$MOODLE_DIR/tests/integration/"
-    echo "Copiado tests/integration → $MOODLE_DIR/tests/integration"
-  fi
-fi
-
-# 4) Features Behat de proyecto: Behat solo descubre features dentro de un componente,
+# 3) Features Behat de proyecto: Behat solo descubre features dentro de un componente,
 #    así que se montan en un plugin local temporal que existe solo en CI.
 if [ "$WITH_BEHAT" = 1 ] && [ -d "$WORKSPACE/tests/behat" ] \
    && [ -n "$(find "$WORKSPACE/tests/behat" -type f -name '*.feature' -print -quit)" ]; then
@@ -177,5 +167,5 @@ if [ -n "${GITHUB_ENV:-}" ]; then
   echo "LOCAL_PLUGIN_COUNT=$COUNT" >> "$GITHUB_ENV"
 fi
 if [ "$COUNT" -eq 0 ]; then
-  echo "No hay plugins en public/local ni local/ (en un repo de plugin único, integración y Behat usan moodle-plugin-ci)."
+  echo "No hay plugins en public/local ni local/ (en un repo de plugin único, Behat usa moodle-plugin-ci)."
 fi

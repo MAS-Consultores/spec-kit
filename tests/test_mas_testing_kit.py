@@ -480,9 +480,14 @@ def test_kit_workflows_use_latest_verified_action_majors():
         "nanasess/setup-chromedriver": "v3",
     }
     for workflow in KIT_ROOT.glob("*/project/.github/workflows/*.yml"):
-        for action, ref in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@(\S+)", workflow.read_text(encoding="utf-8")):
+        found = re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@(\S+)(?:[ \t]+#[ \t]*(\S+))?", workflow.read_text(encoding="utf-8"))
+        assert found, workflow
+        for action, ref, comment in found:
             assert action in expected, f"{workflow}: {action} sin versión verificada"
-            assert ref == expected[action], f"{workflow}: {action}@{ref}"
+            # Fijada al SHA completo del commit, con la versión en el comentario.
+            assert re.fullmatch(r"[0-9a-f]{40}", ref), f"{workflow}: {action}@{ref} no es un SHA"
+            major = expected[action].lstrip("v")
+            assert re.fullmatch(rf"v?{major}(\.\d+)*", comment), f"{workflow}: {action} # {comment}"
 
 
 def test_kit_action_majors_match_checker_minimums():
@@ -497,8 +502,8 @@ def test_kit_action_majors_match_checker_minimums():
         sys.dont_write_bytecode = previous
         sys.modules.pop("mas_checker", None)
     for workflow in KIT_ROOT.glob("*/project/.github/workflows/*.yml"):
-        for action, ref in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", workflow.read_text(encoding="utf-8")):
-            assert int(ref) == module.MIN_ACTION_MAJOR[action], f"{workflow}: {action}@v{ref}"
+        for action, ref in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@[0-9a-f]{40}[ \t]+#[ \t]*v?(\d+)", workflow.read_text(encoding="utf-8")):
+            assert int(ref) == module.MIN_ACTION_MAJOR[action], f"{workflow}: {action} # v{ref}"
 
 
 def test_checker_warns_on_old_action_majors(tmp_path):
@@ -526,12 +531,83 @@ def test_moodle_plugin_layout_installs_outside_checkout(stack_id):
     assert "--plugin ." not in workflow
     assert "-- --log-junit" not in workflow
     assert "behat -- --format" not in workflow
-    assert "moodle-plugin-ci phpunit --log-junit" in workflow
+    assert "moodle-plugin-ci phpunit" not in workflow
     assert "--format=junit" in workflow
     assert "RUNNER_TEMP" in script
     assert "env -u NODE_VERSION" in script
+    assert '--db-port="$DB_PORT"' in script  # B4: respeta DB_PORT
     for excluded in (".git", ".github", "e2e", "moodle", "ci"):
         assert f"--exclude=./{excluded} " in script or f"--exclude=./{excluded}\n" in script
+
+
+@pytest.mark.parametrize("stack_id", ["moodle5-portal", "moodle5-plugin", "moodle3"])
+def test_moodle_kit_runs_no_core_phpunit(stack_id):
+    """t39u: isolated PHPUnit, Behat and Playwright only; e2e no longer waits for a core PHPUnit job."""
+    rendered = render_kit(get_mas_stack(stack_id), testing_kit_for(stack_id))
+    raw = rendered.project[".github/workflows/tests.yml"].decode()
+    workflow = yaml.safe_load(raw)
+    assert set(workflow["jobs"]) == {"unitarios", "e2e_gate", "e2e", "e2e_playwright"}
+    for name in ("e2e", "e2e_playwright"):
+        assert workflow["jobs"][name]["needs"] == ["unitarios", "e2e_gate"], name
+    for marker in ("phpunit/cli/init.php", "advanced_testcase)", "register-integration-suite", "phpunit.integration.xml", "--layer integracion"):
+        assert marker not in raw, marker
+    assert ".github/scripts/register-integration-suite.php" not in rendered.project
+    stage = rendered.project[".github/scripts/stage-custom-code.sh"].decode()
+    assert "tests/integration" not in stage
+    config = rendered.project[".github/scripts/write-config.sh"].decode()
+    assert "phpunit_dataroot" not in config and "phpunit_prefix" not in config
+    examples = KIT_ROOT / "moodle/examples"
+    assert not list(examples.rglob("*_integration_test.php"))
+    assert not (examples / "tests/integration").exists()
+
+
+@pytest.mark.parametrize("stack_id", ["moodle5-portal", "moodle5-plugin", "moodle3"])
+def test_moodle_behat_saves_no_screenshots(stack_id, tmp_path):
+    """Behat runs without behat_faildump_path or --dump; no artifact uploads images or video."""
+    rendered = render_kit(get_mas_stack(stack_id), testing_kit_for(stack_id))
+    raw = rendered.project[".github/workflows/tests.yml"].decode()
+    code = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+    assert "--dump" not in code
+    assert "behat_faildump_path" not in code
+    workflow = yaml.safe_load(raw)
+    for name, job in workflow["jobs"].items():
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("actions/upload-artifact"):
+                path = str(step["with"]["path"])
+                for banned in ("behat_dump", "faildump", ".png", ".webm", "test-results/\n", "screenshots"):
+                    assert banned not in path, (name, banned)
+    script = rendered.project[".github/scripts/plugin-ci-install.sh"].decode()
+    assert "--no-plugin-node --no-init)" in script
+    assert "sed -i '/behat_faildump_path/d' \"$MOODLE/config.php\"" in script
+    assert "admin/tool/behat/cli/init.php" in script
+    result, config = _write_config(tmp_path, "http://127.0.0.1:8000", "--behat")
+    assert result.returncode == 0, result.stderr
+    text = config.read_text(encoding="utf-8")
+    assert not re.search(r"\$CFG->behat_faildump_path\s*=", text)
+
+
+def test_checker_flags_behat_failure_dumps(tmp_path):
+    render_to_directory("moodle5-portal", tmp_path)
+    clean = _run_checker(tmp_path)
+    assert not [f for f in _findings(clean, "ERROR") if f["check"] == "behat"]
+    script = tmp_path / ".github/scripts/write-config.sh"
+    script.write_text(script.read_text(encoding="utf-8") + "\necho \"\\$CFG->behat_faildump_path = '/tmp/dump';\" >> config.php\n", encoding="utf-8")
+    wf = tmp_path / ".github/workflows/tests.yml"
+    wf.write_text(wf.read_text(encoding="utf-8").replace("--format=junit \\", "--format=junit --dump \\", 1), encoding="utf-8")
+    dirty = _run_checker(tmp_path)
+    errors = [f["path"] for f in _findings(dirty, "ERROR") if f["check"] == "behat"]
+    assert any("write-config.sh" in p for p in errors), errors
+    assert any("tests.yml" in p for p in errors), errors
+
+
+def test_moodle_stack_rules_move_denied_path_out_of_core_phpunit(tmp_path):
+    for stack_id in ("moodle3", "moodle5-plugin", "moodle5-portal"):
+        text = (REPO / f"presets/mas-stack-{stack_id}/templates/mas-stack-{stack_id}.md").read_text(encoding="utf-8")
+        assert "El kit no corre el PHPUnit del core" in text, stack_id
+        for gone in ("setGuestUser()", "redirectEvents()", "authenticate_user_login()", "`advanced_testcase` (`resetAfterTest()`)", "$this->getDataGenerator()"):
+            assert gone not in text, (stack_id, gone)
+        assert "comprueba la página de error (estado y texto de `nopermissions`" in text, stack_id
+        assert "sin `$CFG->behat_faildump_path` ni `--dump`" in text, stack_id
 
 
 def test_moodle_plugin_template_tests_match_file_names():
@@ -550,7 +626,7 @@ def test_playwright_setup_project_uses_chromium_user_agent():
 def _write_config(tmp_path, *args, extra_env=None):
     moodle = tmp_path / "moodle"
     moodle.mkdir(exist_ok=True)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MOODLE_DIR": str(moodle), "MOODLE_PUBLIC_DIR": str(moodle)}
+    env = {"PATH": "/usr/bin:/bin", **({"TMPDIR": os.environ["TEMP"]} if sys.platform == "win32" and "TEMP" in os.environ else {}), "HOME": str(tmp_path), "MOODLE_DIR": str(moodle), "MOODLE_PUBLIC_DIR": str(moodle)}
     env.update(extra_env or {})
     script = KIT_ROOT / "moodle/project/.github/scripts/write-config.sh"
     result = subprocess.run(["bash", str(script), *args], env=env, capture_output=True, text=True, cwd=tmp_path)
@@ -666,3 +742,59 @@ def test_gitignore_symlink_is_not_followed(tmp_path):
 
     assert ensure_gitignore(project, ("/reports/",)) == []
     assert outside.read_text(encoding="utf-8") == "x\n"
+
+
+def test_cake_testing_kit_defaults_to_utf8mb4():
+    """JAR-15 step 5 kit fix 5: the cakephp2 CI database, connection and seed use utf8mb4.
+
+    The stack's control 3 asks for a utf8mb4 schema and `'encoding' => 'utf8mb4'`;
+    the testing kit created utf8 (utf8mb3) databases, so a 4-byte character the
+    model accepts failed only in production-like runs.
+    """
+    root = Path(__file__).resolve().parents[1] / "presets" / "mas-core" / "testing" / "cakephp2" / "project" / ".github"
+    workflow = (root / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "DB_CHARSET: utf8mb4" in workflow
+    assert "DB_COLLATION: utf8mb4_unicode_ci" in workflow
+    assert "DB_ENCODING: utf8mb4" in workflow
+    assert 'DB_CHARSET="${DB_CHARSET:-utf8mb4}"' in (root / "scripts" / "create-db.sh").read_text(encoding="utf-8")
+    assert 'DB_ENCODING="${DB_ENCODING:-utf8mb4}"' in (root / "scripts" / "write-database-config.sh").read_text(encoding="utf-8")
+    assert "set_charset('utf8mb4')" in (root / "scripts" / "create-playwright-users.php").read_text(encoding="utf-8")
+    for path in root.rglob("*"):
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            assert re.search(r"\butf8(?!mb4)(_general_ci)?\b", text) is None, path
+
+
+def test_cake_serve_app_accepts_a_404_home(tmp_path: Path) -> None:
+    """K11: with debug=0 the starter home is a 404; the health check still sees a live server."""
+    import socket
+    import os as _os
+    import sys as _sys
+
+    script = REPO / "presets" / "mas-core" / "testing" / "cakephp2" / "project" / ".github" / "scripts" / "serve-app.sh"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_php = bin_dir / "php"
+    # "php -S host:port -t dir" -> a static server where the probed path does not exist (404).
+    python = Path(_sys.executable).as_posix()
+    fake_php.write_text(f'#!/usr/bin/env bash\nexec "{python}" -m http.server "${{2##*:}}" --bind 127.0.0.1 -d "$4"\n', encoding="utf-8", newline="\n")
+    fake_php.chmod(0o755)
+    webroot = tmp_path / "webroot"
+    webroot.mkdir()
+    pid_file = tmp_path / "serve.pid"
+    env = {**_os.environ, "PATH": f"{bin_dir}{_os.pathsep}{_os.environ['PATH']}", "WEBROOT": str(webroot),
+           "CAKE_HEALTH_PATH": "/pages/home", "SERVE_LOG": str(tmp_path / "serve.log"), "SERVE_PID_FILE": str(pid_file)}
+    # Files, not pipes: the server stays alive in the background and would keep a pipe open on Windows.
+    out_file, err_file = tmp_path / "out.txt", tmp_path / "err.txt"
+    try:
+        with out_file.open("w", encoding="utf-8") as out, err_file.open("w", encoding="utf-8") as err:
+            run = subprocess.run(["bash", str(script), f"http://127.0.0.1:{port}"], stdout=out, stderr=err, env=env, timeout=60, check=False)
+        stdout, stderr = out_file.read_text(encoding="utf-8"), err_file.read_text(encoding="utf-8")
+        assert run.returncode == 0, stdout + stderr
+        assert "HTTP 404" in stdout
+    finally:
+        if pid_file.is_file():
+            subprocess.run(["bash", "-c", 'kill "$(cat "$0")"', pid_file.as_posix()], check=False)

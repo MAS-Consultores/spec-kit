@@ -44,6 +44,8 @@ export default tseslint.config(
     },
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
+      // Nest modules are decorated classes with an empty body; do not force a dummy member.
+      "@typescript-eslint/no-extraneous-class": ["error", { allowWithDecorator: true }],
       "@typescript-eslint/no-unsafe-assignment": "error",
       "@typescript-eslint/no-unsafe-member-access": "error",
       "@typescript-eslint/no-unsafe-call": "error",
@@ -216,6 +218,9 @@ export default tseslint.config(
       "scripts/**",
       "templates/**",
       "eslint.config.js",
+      "eslint.clean.config.mjs",
+      // Root config outside every tsconfig: typed linting (the clean-code gate) cannot parse it.
+      "commitlint.config.mjs",
       "eslint/**",
       "**/*.cjs",
       ".specify/**",

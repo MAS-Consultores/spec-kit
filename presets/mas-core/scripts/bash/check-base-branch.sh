@@ -23,6 +23,8 @@ if [ -z "$prod" ] || [ "$base" != "$prod" ]; then
   exit 0
 fi
 
+# The refs are patterns (such as "*" or "hotfix/*"): they must never be expanded against the files of the working directory.
+set -f
 for ref in $refs; do
   [ "$ref" = "*" ] && exit 0
   case "$ref" in

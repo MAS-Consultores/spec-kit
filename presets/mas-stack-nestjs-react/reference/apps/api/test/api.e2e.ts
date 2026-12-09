@@ -12,9 +12,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { AppModule } from "../src/app.module.js";
 import { headerLines } from "../src/http.js";
+import { CSRF_HEADER, sessionCookieNames } from "../src/modules/auth/session-cookies.service.js";
 
 process.env["JWT_ACCESS_SECRET"] ??= "test-access-secret-test-access";
 process.env["JWT_REFRESH_SECRET"] ??= "test-refresh-secret-test-refresh";
+process.env["CSRF_SECRET"] ??= "test-csrf-secret-test-csrf-secret";
+process.env["COOKIE_SECURE"] = "true";
 process.env["LOGIN_THROTTLE_LIMIT"] = "1000";
 
 const actor = "refresh@infra.test";
@@ -57,38 +60,85 @@ async function ensureActor(): Promise<void> {
   await prisma.$disconnect();
 }
 
-async function assertRefreshRotation(app: INestApplication): Promise<void> {
+const names = sessionCookieNames(true);
+const LOGOUT = "/api/v1/auth/logout";
+const COOKIE = "Cookie";
+const ME = "/api/v1/auth/me";
+
+function csrfTokenOf(res: request.Response): string {
+  const body: unknown = res.body;
+  const token: unknown = typeof body === "object" && body !== null ? Reflect.get(body, "csrfToken") : undefined;
+  return typeof token === "string" ? token : "";
+}
+
+function jar(res: request.Response, ...cookieNames: string[]): string[] {
+  return cookieNames.map((name) => `${name}=${cookie(res, name)}`);
+}
+
+async function signIn(app: INestApplication): Promise<request.Response> {
   const login = await request(server(app)).post("/api/v1/auth/login").send({ email: actor, password });
   expect(login.status).toBe(201);
-  const setCookie = login.headers["set-cookie"];
-  const joined = Array.isArray(setCookie) ? setCookie.join("\n") : String(setCookie);
-  expect(joined).toMatch(/access_token=[^;]+;.*HttpOnly/i);
-  expect(joined).toMatch(/refresh_token=[^;]+;.*HttpOnly/i);
-  const firstCsrf = cookie(login, "csrf_token");
+  return login;
+}
+
+async function assertRefreshRotation(app: INestApplication): Promise<void> {
+  const login = await signIn(app);
+  const firstCsrf = csrfTokenOf(login);
   const refresh = await request(server(app))
     .post("/api/v1/auth/refresh")
-    .set("Cookie", [`refresh_token=${cookie(login, "refresh_token")}`, `csrf_token=${firstCsrf}`]);
+    .set(COOKIE, jar(login, names.refresh, names.csrf));
   expect(refresh.status).toBe(201);
-  const rotated = cookie(refresh, "csrf_token");
+  const rotated = csrfTokenOf(refresh);
   expect(rotated).not.toBe(firstCsrf);
   const stale = await request(server(app))
-    .post("/api/v1/auth/logout")
-    .set("Cookie", [`access_token=${cookie(refresh, "access_token")}`, `csrf_token=${firstCsrf}`])
-    .set("x-csrf-token", firstCsrf);
+    .post(LOGOUT)
+    .set(COOKIE, [...jar(refresh, names.access), `${names.csrf}=${cookie(login, names.csrf)}`])
+    .set(CSRF_HEADER, firstCsrf);
   expect(stale.status).toBe(403);
   const done = await request(server(app))
-    .post("/api/v1/auth/logout")
-    .set("Cookie", [`access_token=${cookie(refresh, "access_token")}`, `csrf_token=${rotated}`])
-    .set("x-csrf-token", rotated);
+    .post(LOGOUT)
+    .set(COOKIE, jar(refresh, names.access, names.csrf))
+    .set(CSRF_HEADER, rotated);
   expect(done.status).toBe(201);
-  const revoked = await request(server(app))
-    .get("/api/v1/auth/me")
-    .set("Cookie", [`access_token=${cookie(refresh, "access_token")}`]);
+  const revoked = await request(server(app)).get(ME).set(COOKIE, jar(refresh, names.access));
   expect(revoked.status).toBe(401);
-  const reused = await request(server(app))
-    .post("/api/v1/auth/refresh")
-    .set("Cookie", [`refresh_token=${cookie(login, "refresh_token")}`]);
+  const reused = await request(server(app)).post("/api/v1/auth/refresh").set(COOKIE, jar(login, names.refresh));
   expect(reused.status).toBe(401);
+}
+
+async function assertProductionCookies(app: INestApplication): Promise<void> {
+  const login = await signIn(app);
+  const lines = headerLines(login.headers["set-cookie"]);
+  for (const name of [names.access, names.refresh, names.csrf]) {
+    const line = lines.find((item) => item.startsWith(`${name}=`)) ?? "";
+    expect(line).toMatch(/; Secure/i);
+    expect(line).toMatch(/; HttpOnly/i);
+    expect(line).toMatch(/; SameSite=Lax/i);
+    expect(line).not.toMatch(/; Domain=/i);
+  }
+  expect(names.access.startsWith("__Host-")).toBe(true);
+  expect(names.csrf.startsWith("__Host-")).toBe(true);
+}
+
+async function assertCsrfDenials(app: INestApplication): Promise<void> {
+  const login = await signIn(app);
+  const token = csrfTokenOf(login);
+  const session = jar(login, names.access, names.csrf);
+  const missing = await request(server(app)).post(LOGOUT).set(COOKIE, session);
+  expect(missing.status).toBe(403);
+  const noCookie = await request(server(app))
+    .post(LOGOUT)
+    .set(COOKIE, jar(login, names.access))
+    .set(CSRF_HEADER, token);
+  expect(noCookie.status).toBe(403);
+  const crossSite = await request(server(app))
+    .post(LOGOUT)
+    .set(COOKIE, session)
+    .set(CSRF_HEADER, token)
+    .set("Sec-Fetch-Site", "cross-site");
+  expect(crossSite.status).toBe(403);
+  const still = await request(server(app)).get(ME).set(COOKIE, session);
+  expect(still.status).toBe(200);
 }
 
 describe("api", () => {
@@ -121,12 +171,33 @@ describe("api", () => {
     expect(res.body).toEqual({ isOk: true });
   });
 
-  it("returns 401 without a session", async () => {
-    const res = await request(server(app)).get("/api/v1/auth/me");
+  it("returns 401 without a session, in the shared error shape", async () => {
+    const res = await request(server(app)).get(ME);
     expect(res.status).toBe(401);
+    expect(Object.keys(res.body as object).sort()).toEqual(["code", "message", "requestId"]);
+    expect(res.body).toMatchObject({ code: "UNAUTHORIZED" });
+    expect(res.headers["x-request-id"]).toBe(Reflect.get(res.body as object, "requestId"));
+  });
+
+  it("answers an unknown route with the shared error shape and no stack", async () => {
+    const res = await request(server(app)).get("/api/v1/health").set("X-Request-Id", "e2e-req-0001");
+    expect(res.status).toBe(200);
+    const missing = await request(server(app)).get("/api/v1/does-not-exist").set("X-Request-Id", "e2e-req-0002");
+    expect([401, 404]).toContain(missing.status);
+    expect(Object.keys(missing.body as object).sort()).toEqual(["code", "message", "requestId"]);
+    expect(missing.body).toMatchObject({ requestId: "e2e-req-0002" });
+    expect(JSON.stringify(missing.body)).not.toMatch(/\bat \/|node_modules|stack/);
   });
 
   it("rotates refresh and csrf, then logout needs the rotated csrf", async () => {
     await assertRefreshRotation(app);
+  });
+
+  it("sets Secure, HttpOnly, SameSite=Lax cookies with the __Host- prefix in production", async () => {
+    await assertProductionCookies(app);
+  });
+
+  it("rejects a mutation without the csrf header, without the csrf cookie, or from another site", async () => {
+    await assertCsrfDenials(app);
   });
 });

@@ -57,7 +57,7 @@ writeFileSync(
 
 writeFileSync(
   join(moduleDir, `${name}.module.ts`),
-  `import { Module } from "@nestjs/common";\nimport { PrismaModule } from "../prisma/index.js";\nimport { ${pascal}Controller } from "./${name}.controller.js";\nimport { ${pascal}Repository } from "./${name}.repository.js";\nimport { ${pascal}Service } from "./${name}.service.js";\n\n@Module({\n  imports: [PrismaModule],\n  controllers: [${pascal}Controller],\n  providers: [${pascal}Repository, ${pascal}Service],\n  exports: [${pascal}Service],\n})\nexport class ${className} {\n  readonly label = "${name}";\n}\n`,
+  `import { Module } from "@nestjs/common";\nimport { PrismaModule } from "../prisma/index.js";\nimport { ${pascal}Controller } from "./${name}.controller.js";\nimport { ${pascal}Repository } from "./${name}.repository.js";\nimport { ${pascal}Service } from "./${name}.service.js";\n\n@Module({\n  imports: [PrismaModule],\n  controllers: [${pascal}Controller],\n  providers: [${pascal}Repository, ${pascal}Service],\n  exports: [${pascal}Service],\n})\nexport class ${className} {}\n`,
 );
 
 writeFileSync(

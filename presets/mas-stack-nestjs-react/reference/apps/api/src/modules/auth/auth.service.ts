@@ -4,9 +4,10 @@ import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { loginSchema } from "@demo/contracts/auth";
 import argon2 from "argon2";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { configString } from "../../config/read.js";
 import { AuthRepository, type AuthUserRecord } from "./auth.repository.js";
+import { SessionCookies } from "./session-cookies.service.js";
 import { businessScopes, refreshIssuedAfterPasswordChange } from "./session.token.js";
 import { emitAudit } from "../../logging/audit-log.js";
 import { SystemClock, SystemIdGenerator } from "../platform/index.js";
@@ -40,12 +41,6 @@ function loginRejected(user: AuthUserRecord | null, isPasswordValid: boolean): b
   return false;
 }
 
-function cookieLines(header: unknown): string[] {
-  if (Array.isArray(header)) return header.map((line) => String(line));
-  if (typeof header === "string") return [header];
-  return [];
-}
-
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -58,9 +53,10 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly clock: SystemClock,
     private readonly ids: SystemIdGenerator,
+    private readonly cookies: SessionCookies,
   ) {}
 
-  async login(body: unknown, res: Response, requestId = "unavailable"): Promise<{ csrfToken: string }> {
+  async login(body: unknown, http: { req: Request; res: Response }, requestId = "unavailable"): Promise<{ csrfToken: string }> {
     const input = loginSchema.parse(body);
     const user = await this.users.findUserByEmail(input.email);
     const isValid = await this.verifyPresentedPassword(storedPasswordHash(user), input.password);
@@ -69,11 +65,11 @@ export class AuthService {
       throw new UnauthorizedException();
     }
     emitAudit({ actor: user.id, action: "login", resource: "session", result: "ok", requestId });
-    await this.issue(res, user, this.ids.uuid());
-    return { csrfToken: this.readCsrf(res) };
+    return { csrfToken: await this.issue(http, user, this.ids.uuid()) };
   }
 
-  async refresh(refreshToken: string | undefined, res: Response): Promise<{ csrfToken: string }> {
+  async refresh(req: Request, res: Response): Promise<{ csrfToken: string }> {
+    const refreshToken = this.cookies.refreshToken(req);
     if (refreshToken === undefined || refreshToken.length === 0) {
       throw new UnauthorizedException();
     }
@@ -90,17 +86,12 @@ export class AuthService {
     if (user === null || !refreshIssuedAfterPasswordChange(user, payload.iat)) {
       throw new UnauthorizedException();
     }
-    await this.issue(res, user, row.familyId);
-    return { csrfToken: this.readCsrf(res) };
+    return { csrfToken: await this.issue({ req, res }, user, row.familyId) };
   }
 
-  async logout(userId: string, res: Response): Promise<{ csrfToken: string }> {
+  async logout(userId: string, res: Response): Promise<void> {
     await this.users.revokeSessions(userId);
-    const csrf = this.ids.bytes(CSRF_BYTES).toString("hex");
-    res.clearCookie("access_token", { path: "/" });
-    res.clearCookie("refresh_token", { path: "/api/v1/auth" });
-    res.cookie("csrf_token", csrf, { httpOnly: false, sameSite: "lax", path: "/" });
-    return { csrfToken: csrf };
+    this.cookies.clear(res);
   }
 
   private async verifyPresentedPassword(hash: string | null, password: string): Promise<boolean> {
@@ -117,7 +108,11 @@ export class AuthService {
     }
   }
 
-  private async issue(res: Response, user: AuthUserRecord, familyId: string): Promise<void> {
+  private async issue(
+    http: { req: Request; res: Response },
+    user: AuthUserRecord,
+    familyId: string,
+  ): Promise<string> {
     const csrf = this.ids.bytes(CSRF_BYTES).toString("hex");
     const access = this.jwt.sign(
       { sub: user.id, scopes: businessScopes(user), csrf, ver: user.tokenVersion },
@@ -133,15 +128,6 @@ export class AuthService {
       tokenHash: hashToken(refresh),
       expiresAt: new Date(this.clock.now() + REFRESH_TTL_MS),
     });
-    res.cookie("access_token", access, { httpOnly: true, sameSite: "lax", path: "/" });
-    res.cookie("refresh_token", refresh, { httpOnly: true, sameSite: "lax", path: "/api/v1/auth" });
-    res.cookie("csrf_token", csrf, { httpOnly: false, sameSite: "lax", path: "/" });
-  }
-
-  private readCsrf(res: Response): string {
-    const header = res.getHeader("set-cookie");
-    const lines = cookieLines(header);
-    const match = lines.join("\n").match(/csrf_token=([^;]+)/);
-    return match?.[1] ?? "";
+    return this.cookies.issue(http.req, http.res, { access, refresh, csrfSession: csrf });
   }
 }

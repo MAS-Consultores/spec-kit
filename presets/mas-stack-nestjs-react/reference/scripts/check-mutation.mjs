@@ -57,6 +57,110 @@ export function mutationPlan(gates, changedFiles) {
   return { mutate, threshold, warnings };
 }
 
+const MAX_SURVIVORS = 10;
+
+// Stryker runs the test suite once per mutant; vitest's github-actions reporter appends a "Vitest Test Report" to
+// $GITHUB_STEP_SUMMARY each time. The job summary is written once, by ci-summary.sh, so the children never see it.
+export function envWithoutStepSummary(env = process.env) {
+  const clean = { ...env };
+  delete clean.GITHUB_STEP_SUMMARY;
+  return clean;
+}
+const apiRelative = (path) => (path.startsWith("apps/api/") ? path.slice("apps/api/".length) : path);
+
+function cell(text, max = 60) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim().replaceAll("`", "'").replaceAll("|", "\\|");
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+function originalText(file, mutant) {
+  const start = mutant.location?.start;
+  const end = mutant.location?.end;
+  if (!start || !end || typeof file.source !== "string") return "";
+  const lines = file.source.split("\n");
+  if (start.line === end.line) return (lines[start.line - 1] ?? "").slice(start.column - 1, end.column - 1);
+  return (lines[start.line - 1] ?? "").slice(start.column - 1);
+}
+
+/**
+ * Single Spanish summary for the mutation job: one table per area (module) and the top survivors.
+ * Score uses the same formula as the gate (killed / (killed + survived + timeout)).
+ */
+export function renderMutationSummary(report, gates = {}) {
+  const config = gates.mutation ?? {};
+  const threshold = config.threshold;
+  const areas = Object.entries(config.paths ?? {}).map(([name, folder]) => ({ name, prefix: `${apiRelative(folder)}/` }));
+  const stats = new Map();
+  const bucket = (name) => {
+    if (!stats.has(name)) stats.set(name, { total: 0, killed: 0, survived: 0, timeout: 0, noCoverage: 0 });
+    return stats.get(name);
+  };
+  const survivors = [];
+  for (const [path, file] of Object.entries(report?.files ?? {})) {
+    const area = areas.find((candidate) => path.startsWith(candidate.prefix))?.name ?? "otros";
+    for (const mutant of file?.mutants ?? []) {
+      const row = bucket(area);
+      row.total += 1;
+      if (mutant.status === "Killed") row.killed += 1;
+      else if (mutant.status === "Survived") {
+        row.survived += 1;
+        survivors.push({ path, mutant, file });
+      } else if (mutant.status === "Timeout") row.timeout += 1;
+      else if (mutant.status === "NoCoverage") row.noCoverage += 1;
+    }
+  }
+  const lines = ["### Resultado por área", ""];
+  if (stats.size === 0) {
+    lines.push("Stryker no produjo mutantes para los archivos de este PR.", "");
+    return lines.join("\n");
+  }
+  const scoreOf = (row) => {
+    const scored = row.killed + row.survived + row.timeout;
+    return scored === 0 ? Number.NaN : (row.killed / scored) * 100;
+  };
+  const total = { total: 0, killed: 0, survived: 0, timeout: 0, noCoverage: 0 };
+  for (const row of stats.values()) for (const key of Object.keys(total)) total[key] += row[key];
+  lines.push("| Área | Mutantes | Eliminados | Sobrevivientes | Timeout | Sin cobertura | Score | Umbral |", "|---|--:|--:|--:|--:|--:|--:|--:|");
+  const format = (name, row) => {
+    const score = scoreOf(row);
+    const ok = Number.isFinite(score) && typeof threshold === "number" ? (score >= threshold ? "✅" : "❌") : "";
+    const shown = Number.isFinite(score) ? `${score.toFixed(1)} % ${ok}`.trim() : "n/d";
+    const limit = typeof threshold === "number" ? `${threshold} %` : "n/d";
+    return `| ${cell(name)} | ${row.total} | ${row.killed} | ${row.survived} | ${row.timeout} | ${row.noCoverage} | ${shown} | ${limit} |`;
+  };
+  for (const [name, row] of [...stats.entries()].sort(([a], [b]) => a.localeCompare(b))) lines.push(format(name, row));
+  if (stats.size > 1) lines.push(format("**Total**", total));
+  lines.push("");
+  if (survivors.length === 0) {
+    lines.push("No sobrevivió ningún mutante: los tests detectaron todos los cambios.", "");
+    return lines.join("\n");
+  }
+  survivors.sort((a, b) => a.path.localeCompare(b.path) || (a.mutant.location?.start?.line ?? 0) - (b.mutant.location?.start?.line ?? 0));
+  lines.push(
+    `### Mutantes que sobrevivieron (${Math.min(MAX_SURVIVORS, survivors.length)} de ${survivors.length})`,
+    "",
+    "Cada fila es un cambio al código que ningún test detectó: escribe o refuerza un test que falle con ese cambio.",
+    "",
+    "| Archivo:línea | Mutador | Cambio |",
+    "|---|---|---|",
+  );
+  for (const { path, mutant, file } of survivors.slice(0, MAX_SURVIVORS)) {
+    const line = mutant.location?.start?.line;
+    const original = originalText(file, mutant);
+    const change = original || mutant.replacement ? `\`${cell(original, 40)}\` → \`${cell(mutant.replacement, 40)}\`` : cell(mutant.description ?? "");
+    lines.push(`| \`${cell(path, 70)}${line ? `:${line}` : ""}\` | ${cell(mutant.mutatorName ?? "?", 30)} | ${change} |`);
+  }
+  if (survivors.length > MAX_SURVIVORS) lines.push("", `Faltan ${survivors.length - MAX_SURVIVORS} más.`);
+  lines.push("", "Reporte completo: artefacto `mutation-report` de este run (`mutation.html` para verlo en el navegador, `mutation.json` con todos los mutantes).", "");
+  return lines.join("\n");
+}
+
+function writeSummaryFile(root, text) {
+  const dir = join(root, "apps/api/reports/mutation");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "resumen.md"), `${text}\n`, "utf8");
+}
+
 function readGates(root) {
   return JSON.parse(readFileSync(join(root, "quality-gates.json"), "utf8"));
 }
@@ -111,7 +215,8 @@ export function perTestCoverageOk(report) {
   if (mutants.length === 0) return false;
   const scored = mutants.filter((mutant) => mutant.status === "Killed" || mutant.status === "Survived" || mutant.status === "Timeout");
   if (scored.length === 0) return false;
-  return scored.every((mutant) => Array.isArray(mutant.coveredBy) && mutant.coveredBy.length > 0);
+  // Static mutants (module-level code) run against every test, so Stryker records no coveredBy for them.
+  return scored.every((mutant) => mutant.static === true || (Array.isArray(mutant.coveredBy) && mutant.coveredBy.length > 0));
 }
 
 function cleanEnv() {
@@ -273,6 +378,14 @@ function selfTest() {
   } finally {
     rmSync(branched, { recursive: true, force: true });
   }
+  const sample = renderMutationSummary(
+    { files: { "src/modules/auth/a.ts": { mutants: [{ status: "Killed" }, { status: "Survived", mutatorName: "ConditionalExpression", replacement: "true", location: { start: { line: 3, column: 1 }, end: { line: 3, column: 2 } } }] } } },
+    { mutation: { threshold: 50, paths: { auth: "apps/api/src/modules/auth" } } },
+  );
+  if (!sample.includes("| auth | 2 | 1 | 1 | 0 | 0 | 50.0 % ✅ | 50 % |") || !sample.includes("src/modules/auth/a.ts:3")) {
+    console.error("el resumen de mutación no arma la tabla por área ni lista los sobrevivientes");
+    process.exit(1);
+  }
   assertVitestRunner();
   const product = readGates(referenceRoot);
   if (!product.mutation?.modules?.includes("auth") || product.mutation.threshold < 1) {
@@ -311,6 +424,8 @@ function main() {
   }
   if (plan.mutate.length === 0) {
     console.log(`mutation: sin archivos mutables en el diff (base ${diff.base})`);
+    const modules = (gates.mutation?.modules ?? []).join(", ");
+    writeSummaryFile(root, `### No se ejecutó mutación\n\nTu PR no cambia archivos de los módulos críticos (${modules || "ninguno configurado"}), así que no hay nada que mutar. Es normal.`);
     return;
   }
   console.log(`mutate ${plan.mutate.join(" ")} threshold ${plan.threshold}`);
@@ -325,17 +440,19 @@ function main() {
     writeFileSync(configFile, JSON.stringify({
       testRunner: "vitest",
       plugins: [vitestRunner],
-      reporters: ["clear-text", "json"],
+      reporters: ["clear-text", "json", "html"],
       coverageAnalysis: "perTest",
       concurrency: 2,
       mutate: relative,
       incremental,
       incrementalFile,
-      thresholds: { high: plan.threshold, low: plan.threshold, break: plan.threshold },
+      // The gate is mutationScore() below (killed / (killed + survived + timeout)); Stryker must not break on its own total.
+      thresholds: { high: plan.threshold, low: plan.threshold, break: null },
     }));
     const result = spawnSync("pnpm", ["exec", "stryker", "run", configFile], {
       cwd: apiRoot,
       stdio: "inherit",
+      env: envWithoutStepSummary(),
     });
     rmSync(configDir, { recursive: true, force: true });
     return result.status ?? 1;
@@ -355,6 +472,7 @@ function main() {
     status = run(false);
   }
   const report = readReport();
+  writeSummaryFile(root, report ? renderMutationSummary(report, gates) : "### Sin reporte\n\nStryker no generó `mutation.json`; revisa el log del paso.");
   const score = mutationScore(report);
   if (!Number.isFinite(score)) {
     console.error("mutation: no hay mutantes puntuados; el score no es un número finito");

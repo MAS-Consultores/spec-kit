@@ -89,6 +89,7 @@ e2e_gate ──┘
 | `PHP_VERSION` | `7.1` | Fijado al legado; no subir sin probar |
 | `DB_NAME` / `DB_USER` / `DB_PASS` | `cakephp_test` / `root` / `root` | Alineado al service MySQL 5.7 |
 | `PORTAL_BASE_URL` | `http://127.0.0.1:8000` | `serve-app.sh` |
+| `CAKE_HEALTH_PATH` | `/` | `serve-app.sh` da el servidor por arriba con cualquier HTTP < 500. Con `debug` 0 el home del starter responde 404 y sirve igual; no hace falta rerutear `/` |
 | `PORTAL_LOGIN_PATH` | `/users/login` | Ruta real de login |
 | `PORTAL_TEST_USER` / `PORTAL_TEST_PASSWORD` | fijos CI | Sincronizar con PlaywrightSeedShell |
 

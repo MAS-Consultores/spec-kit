@@ -2,10 +2,11 @@ import { UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import argon2 from "argon2";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { describe, expect, it, vi } from "vitest";
 import { AuthService, DUMMY_PASSWORD_HASH } from "./auth.service.js";
 import type { AuthRepository, AuthUserRecord } from "./auth.repository.js";
+import { SessionCookies } from "./session-cookies.service.js";
 
 const accessSecret = "test-access-secret-test-access";
 const refreshSecret = "test-refresh-secret-test-refresh";
@@ -45,6 +46,14 @@ function user(partial: Partial<AuthUserRecord> & Pick<AuthUserRecord, "passwordH
 
 const jwt = new JwtService({ secret: accessSecret });
 const config = new ConfigService({ JWT_REFRESH_SECRET: refreshSecret });
+const cookies = new SessionCookies(
+  new ConfigService({ isCookieSecure: false, CSRF_SECRET: "test-csrf-secret-test-csrf-secret" }),
+);
+
+function request(refreshToken?: string): Request {
+  const jar = refreshToken === undefined ? {} : { refresh_token: refreshToken };
+  return { cookies: jar, headers: {} } as unknown as Request;
+}
 const clock = { now: (): number => Date.now() };
 const ids = {
   uuid: (): string => "00000000-0000-4000-8000-000000000001",
@@ -58,12 +67,13 @@ function serviceFor(record: AuthUserRecord | null): AuthService {
     config,
     clock,
     ids,
+    cookies,
   );
 }
 
 async function rejectedLogin(record: AuthUserRecord | null, password: string): Promise<UnauthorizedException> {
   const error = await serviceFor(record)
-    .login({ email: knownEmail, password }, response())
+    .login({ email: knownEmail, password }, { req: request(), res: response() })
     .then(() => null)
     .catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(UnauthorizedException);
@@ -123,9 +133,10 @@ describe("restricted session", () => {
       config,
       clock,
       ids,
+      cookies,
     );
     const res = response();
-    await service.login({ email: knownEmail, password: knownPassword }, res);
+    await service.login({ email: knownEmail, password: knownPassword }, { req: request(), res });
     const payload = jwt.verify<{ scopes: string[]; ver: number }>(res.jar["access_token"] ?? "");
     expect(payload.scopes).toEqual([]);
     expect(payload.ver).toBe(3);
@@ -169,9 +180,10 @@ describe("refresh", () => {
       config,
       clock,
       ids,
+      cookies,
     );
     const res = response();
-    await service.refresh(refresh, res);
+    await service.refresh(request(refresh), res);
     const payload = jwt.verify<{ scopes: string[] }>(res.jar["access_token"] ?? "");
     expect(payload.scopes).toEqual([]);
   });
@@ -186,8 +198,9 @@ describe("refresh", () => {
       config,
       clock,
       ids,
+      cookies,
     );
-    await expect(service.refresh(refresh, response())).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.refresh(request(refresh), response())).rejects.toBeInstanceOf(UnauthorizedException);
     expect(created).toEqual([]);
   });
 });
@@ -206,6 +219,7 @@ describe("logout", () => {
       config,
       clock,
       ids,
+      cookies,
     );
     await service.logout("user-1", response());
     expect(calls).toEqual(["user-1"]);

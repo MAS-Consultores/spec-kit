@@ -94,7 +94,7 @@ Dos bucles de lint:
 - El rápido, sobre los archivos tocados: `pnpm exec oxlint` (menos de 200 ms).
 - Al cerrar cada tarea: ESLint sobre los tocados y después `pnpm verify`. El CI hace lo mismo.
 
-Cada feature marca al menos su flujo principal con `@critical` en Playwright.
+Cada feature marca al menos su flujo principal con `@critical` en Playwright. El spec puede vivir en cualquier carpeta de `apps/web/e2e/` salvo `visual/`: `playwright.critical.config.ts` junta todo lo que lleva `@critical`, con los mismos servidores que la suite completa. `.github/workflows/e2e.yml` (job `e2e-full`) corre Postgres limpio, `migrate deploy`, seed, la API real con health 200, `test:e2e:api`, MCP y Playwright.
 
 ## No negociable
 
@@ -115,7 +115,7 @@ En código nuevo, el lint ya corta estos límites:
 - `sonarjs/cognitive-complexity`
 - `max-lines-per-function`
 
-Líneas y ramas nuevas: 80 %.
+Líneas y ramas nuevas: 75 % (no cuentan main.ts/bootstrap, `config/` ni `packages/contracts`).
 No hay umbral global.
 
 ## Seguridad

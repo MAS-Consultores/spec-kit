@@ -21,24 +21,48 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch the PR base
+        id: fetch
         run: git fetch origin "${GITHUB_BASE_REF}"
 
       - name: Validate the PR title and every commit since the merge base
+        id: msgs
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         shell: bash
         run: |
           set -euo pipefail
+          # Cada mensaje se anota con `gate` para el resumen del job (ci-summary.sh); todos se
+          # revisan aunque uno falle, así el resumen lista de una vez cuáles hay que corregir.
+          gates_file="${RUNNER_TEMP}/ci-gates.tsv"
+          : > "${gates_file}"
+          failed=0
+          gate() { bash .specify/scripts/bash/ci-summary.sh gate "${gates_file}" "$@"; }
           base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
           if [ -z "${base}" ]; then
-            echo "no se pudo calcular merge-base contra origin/${GITHUB_BASE_REF}" >&2
+            gate "Cálculo de los commits del PR" "Comprueba que la rama base del PR exista y vuelve a lanzar el check." -- bash -c 'echo "no se pudo calcular merge-base contra origin/${GITHUB_BASE_REF}" >&2; exit 1' || true
             exit 1
           fi
           title_file="$(mktemp)"
           printf '%s\n' "${PR_TITLE}" > "${title_file}"
-          bash .specify/scripts/bash/check-commit-msg.sh "${title_file}"
+          gate "Título del PR" "Edita el título del PR con el formato tipo(alcance): descripción, por ejemplo feat(login): agrega el recordatorio de contraseña." -- bash .specify/scripts/bash/check-commit-msg.sh "${title_file}" || failed=1
           while IFS= read -r sha; do
             msg_file="$(mktemp)"
             git log -1 --format=%B "${sha}" > "${msg_file}"
-            bash .specify/scripts/bash/check-commit-msg.sh "${msg_file}"
+            gate "Commit ${sha:0:7}: $(git log -1 --format=%s "${sha}" | cut -c1-60)" "Reescribe el mensaje de ese commit con el formato tipo(alcance): descripción (git rebase -i o git commit --amend) y vuelve a subir la rama." -- bash .specify/scripts/bash/check-commit-msg.sh "${msg_file}" || failed=1
           done < <(git rev-list "${base}..HEAD")
+          exit "${failed}"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "📝 Conventional Commits: mensajes de commit y título del PR" \
+            --que "Valida que el título del PR y cada commit del PR sigan el formato tipo(alcance): descripción, por ejemplo feat(login): agrega el recordatorio de contraseña." \
+            --porque "El formato permite generar changelogs y versiones automáticamente y hace que el historial se pueda leer; un título mal escrito termina tal cual en la rama principal." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Descarga de la rama base del PR::${{ steps.fetch.outcome }}::Comprueba que la rama base del PR exista y vuelve a lanzar el check."
+          exit 0

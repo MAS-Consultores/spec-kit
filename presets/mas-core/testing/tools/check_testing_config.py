@@ -8,6 +8,8 @@ Reglas (las mismas que instala `specify init --stack <stack>`):
   - Playwright: `screenshot`, `video` y `trace` en `'off'` en cada playwright*.config.*;
     nada de `page.screenshot()` ni `toHaveScreenshot()` en los specs (salvo carpetas visuales
     declaradas con --allow-visual-dir).
+  - Behat (Moodle): ningún archivo de .github/ define `$CFG->behat_faildump_path` ni pasa
+    `--dump` (capturas y HTML de cada fallo).
   - Kit: workflow de tests, report.py y, si hay e2e/, su package.json; sin marcadores @@...@@.
   - .gitignore: `/reports/` si el CI escribe reportes JUnit y `/moodle-core/` si clona Moodle
     (lista de `.specify/testing/kit.json` o, sin kit.json, deducida de .github/). Falta = aviso.
@@ -263,6 +265,22 @@ def check_playwright(report: Report, files: list[Path], allow_visual: list[str])
                 report.add("ERROR", "playwright", f"{rel}:{line_no}", f"{override.group(1)}: '{override.group(2)}' en un spec; debe ser 'off'")
 
 
+BEHAT_DUMP_RE = re.compile(r"behat_faildump_path['\"]?\s*(=|=>)|(?<![\w-])--dump\b")
+
+
+def check_behat(report: Report, root: Path, files: list[Path]) -> None:
+    github = root / ".github"
+    for path in files:
+        if github not in path.parents or path.suffix not in (".yml", ".yaml", ".sh", ".php"):
+            continue
+        for line_no, line in enumerate(read(path).splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith(("#", "//", "*")):
+                continue
+            if BEHAT_DUMP_RE.search(line):
+                report.add("ERROR", "behat", f"{report.rel(path)}:{line_no}", "Behat guarda capturas de fallo (behat_faildump_path / --dump); la política MAS no guarda capturas")
+
+
 def check_kit(report: Report, root: Path, files: list[Path]) -> None:
     tests_wf = [p for p in workflow_files(files) if p.stem in ("tests", "test", "ci")]
     if not tests_wf:
@@ -340,6 +358,7 @@ def run(root: Path, node: str | None, runner: str, allow_visual: list[str]) -> R
     check_node_files(report, files, expected)
     check_workflows(report, files, expected, runner)
     check_playwright(report, files, allow_visual)
+    check_behat(report, root, files)
     check_kit(report, root, files)
     check_gitignore(report, root, files)
     return report

@@ -8,7 +8,10 @@ concurrency:
   cancel-in-progress: true
 
 # The pull request gate runs inside lint-gates.yml so gitleaks shares one install.
+# A push to main (merges included) is scanned here: lint-gates only runs on pull requests.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -19,7 +22,23 @@ jobs:
         with:
           fetch-depth: 0
       - name: gitleaks
+        id: leaks
         run: |
           set -euo pipefail
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" | tar -xz -C /tmp
-          /tmp/gitleaks detect --redact --exit-code 1 --config .gitleaks.toml
+          bash .specify/scripts/bash/ci-summary.sh gate "${RUNNER_TEMP}/ci-gates.tsv" "Escaneo de secretos (gitleaks detect)" "Quita el secreto y rótalo." -- /tmp/gitleaks detect --redact --exit-code 1 --config .gitleaks.toml
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🔑 gitleaks: búsqueda de secretos" \
+            --que "Recorre todo el historial de git buscando contraseñas, tokens, llaves privadas y otros secretos que se hayan subido por error." \
+            --porque "Un secreto en el historial queda expuesto aunque lo borres después: hay que rotarlo. Detectarlo en el PR evita que llegue a la rama principal." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "Escaneo de secretos (gitleaks detect)::${{ steps.leaks.outcome }}::Quita el secreto del código, rótalo en el servicio de origen y, si es un falso positivo, agrégalo con justificación a .gitleaks.toml."
+          exit 0

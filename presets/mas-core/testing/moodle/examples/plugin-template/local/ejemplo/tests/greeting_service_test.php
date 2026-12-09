@@ -1,7 +1,6 @@
 <?php
 /**
- * Test UNITARIO del plugin: lógica pura, corre aislado (job unitarios) y también bajo
- * el PHPUnit de Moodle (job integración) sin cambios.
+ * Test UNITARIO del plugin: lógica pura, corre aislado (job unitarios, sin core).
  *
  * @package local_ejemplo
  */
@@ -9,7 +8,7 @@ namespace local_ejemplo;
 
 defined('MOODLE_INTERNAL') || define('MOODLE_INTERNAL', true);
 
-// Cuando corre bajo Moodle, el autoloader resuelve la clase; aislado la carga bootstrap.php.
+// Sin core no hay autoloader de Moodle: la clase se incluye a mano.
 require_once(__DIR__ . '/../classes/local/service/greeting_service.php');
 
 use local_ejemplo\local\service\greeting_service;

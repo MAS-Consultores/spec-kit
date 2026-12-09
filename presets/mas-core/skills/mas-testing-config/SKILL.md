@@ -13,8 +13,8 @@ Reglas fijas del kit de testing MAS (las instala `specify init --stack <stack>`)
 | Runner | `ubuntu-latest` en todos los jobs; nunca una versión fija como `ubuntu-22.04` | `runs-on` de `.github/workflows/*.yml` |
 | Playwright | `screenshot: 'off'`, `video: 'off'`, `trace: 'off'` | cada `playwright*.config.*` y cualquier `test.use()` |
 | Specs | sin `page.screenshot()` ni `toHaveScreenshot()` | `*.spec.ts` (excepción: carpeta visual aprobada de nestjs, `apps/web/e2e/visual/`) |
-| Capas | unitarios → integración → e2e (e2e solo si hay specs) y regla de cero tests | `.github/workflows/tests.yml` + `.github/scripts/report.py` |
-| Acciones | `actions/checkout@v7`, `setup-node@v7`, `cache@v6`, `upload-artifact@v7`, `setup-php@v2`, `setup-chrome@v2`, `setup-chromedriver@v3` | `uses:` de los workflows (el revisor avisa si hay un major menor) |
+| Capas | unitarios → integración → e2e (e2e solo si hay specs) y regla de cero tests. Moodle: unitarios aislados → Behat/Playwright, sin PHPUnit del core; Behat sin `behat_faildump_path` ni `--dump` | `.github/workflows/tests.yml` + `.github/scripts/report.py` |
+| Acciones | `actions/checkout` v7, `setup-node` v7, `cache` v6, `upload-artifact` v7, `setup-php` v2, `setup-chrome` v2, `setup-chromedriver` v3, cada una fijada al SHA completo del commit con la versión en un comentario (`uses: actions/checkout@3d3c42e… # v7.0.1`) | `uses:` de los workflows (el revisor avisa si hay un major menor; Semgrep avisa, sin bloquear, si un `uses:` usa una etiqueta movible) |
 
 La versión exacta de Node sale de `.specify/testing/kit.json` (`node_version`). Si Node publica un LTS
 nuevo, se cambia en `src/specify_cli/mas_testing.py` (`NODE_VERSION`) del Spec Kit, no a mano en cada proyecto.
@@ -68,10 +68,11 @@ Sale con 1 si hay algún `ERROR`. Corrige todos los `ERROR`; los `WARN` se revis
   MySQL 8.4, MariaDB 11.4 o PostgreSQL 17. Moodle 5.3 usa PHPUnit 12, que exige que la clase
   se llame igual que el archivo. En plugins se escribe `namespace local_x;` y
   `final class foo_test extends \advanced_testcase` en `tests/foo_test.php`, nunca `local_x_foo_test`.
-- **Plugin único**: integración y Behat pasan por `.github/scripts/plugin-ci-install.sh`. No vuelvas a
-  `moodle-plugin-ci install --plugin .`, que copia el core dentro de sí mismo. Tampoco a
-  `phpunit -- --log-junit ruta` ni a `behat -- --format junit`: son argumentos inválidos. Usa
-  `moodle-plugin-ci phpunit --log-junit` y `admin/tool/behat/cli/run.php --format=junit`. No pases
+- **Plugin único**: Behat pasa por `.github/scripts/plugin-ci-install.sh` (`--no-init`, borra
+  `behat_faildump_path` e inicializa solo Behat). No vuelvas a
+  `moodle-plugin-ci install --plugin .`, que copia el core dentro de sí mismo, ni a
+  `behat -- --format junit` (argumento inválido). Usa `admin/tool/behat/cli/run.php --format=junit`.
+  El kit no corre `moodle-plugin-ci phpunit` ni el PHPUnit del core. No pases
   `NODE_VERSION` a `moodle-plugin-ci install`: `grunt` del core exige el Node del `.nvmrc` de Moodle.
 - **Moodle 3.11 en Behat**: el paso `the url should match` no existe. Usa `I should see` o
   `"#loginbtn" "css_element" should exist`.

@@ -9,6 +9,8 @@ export type AppEnv = {
   DATABASE_URL: string;
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
+  CSRF_SECRET: string;
+  isCookieSecure: boolean;
   LOGIN_THROTTLE_LIMIT: number;
   PORT: number;
   CORS_ORIGIN: string;
@@ -45,11 +47,23 @@ function optionalNumber(value: string | undefined, fallback: number, name: strin
   return parsed.data;
 }
 
+/** Cookies are Secure (with the __Host- prefix) unless local HTTP development turns them off. */
+function optionalFlag(value: string | undefined, isOnByDefault: boolean, name: string): boolean {
+  if (value === undefined || value.trim() === "") return isOnByDefault;
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw new Error(
+    `Invalid ${name}. Use true or false in the config module and .env.example.`,
+  );
+}
+
 /** The only product helper that reads the environment. Callers use ConfigService. */
 export function readAppEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const databaseUrl = source["DATABASE_URL"];
   const accessSecret = source["JWT_ACCESS_SECRET"];
   const refreshSecret = source["JWT_REFRESH_SECRET"];
+  const csrfSecret = source["CSRF_SECRET"];
+  const cookieSecure = source["COOKIE_SECURE"];
   const throttle = source["LOGIN_THROTTLE_LIMIT"];
   const port = source["PORT"];
   const corsOrigin = source["CORS_ORIGIN"];
@@ -62,6 +76,8 @@ export function readAppEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     DATABASE_URL: requiredText(databaseUrl, "DATABASE_URL"),
     JWT_ACCESS_SECRET: requiredText(accessSecret, "JWT_ACCESS_SECRET"),
     JWT_REFRESH_SECRET: requiredText(refreshSecret, "JWT_REFRESH_SECRET"),
+    CSRF_SECRET: requiredText(csrfSecret, "CSRF_SECRET"),
+    isCookieSecure: optionalFlag(cookieSecure, true, "COOKIE_SECURE"),
     LOGIN_THROTTLE_LIMIT: optionalNumber(throttle, DEFAULT_LOGIN_THROTTLE_LIMIT, "LOGIN_THROTTLE_LIMIT"),
     PORT: optionalNumber(port, 0, "PORT"),
     CORS_ORIGIN: typeof corsOrigin === "string" ? corsOrigin : "",

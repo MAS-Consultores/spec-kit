@@ -1,0 +1,283 @@
+# Mandatory components shared by several MAS stacks (single source, schema 1).
+# Each entry names the stacks it applies to; `per_stack` overrides keys for one
+# stack. The stack's own components live in presets/mas-stack-<id>/components.yml.
+# See docs/mas/components.md (generated) for the schema and the check.
+schema_version: 1
+components:
+  - id: security-gate
+    stacks: [cakephp2-mysql, moodle3, moodle5-plugin, moodle5-portal, laravel-inertia-react]
+    name: Semgrep + gitleaks security gate
+    category: sast
+    controls: [1, 3, 4, 5]
+    tool: "Semgrep 1.186.0 and gitleaks 8.24.3 through check-security.sh / check-security.ps1"
+    why: "Principle I: new ERROR/HIGH findings and any new secret block the PR; the full scan follows security_full_mode."
+    proof:
+      gate: "check-security (security.yml on PR and push)"
+      kit_tests:
+        - tests/test_mas_security_gate.py::test_d29_02_security_workflow_installed_and_calls_the_script
+        - tests/test_mas_security_gate.py::test_d29_05_gate_blocks_error_and_passes_warning
+    evidence:
+      - file: [".specify/scripts/bash/check-security.sh", ".specify/scripts/powershell/check-security.ps1"]
+      - contains: {path: .github/workflows/security.yml, pattern: "check-security\\.sh"}
+      - file: .specify/templates/gitleaks.toml
+    docs:
+      - file: docs/mas/security-gate.md
+        contains: "`check-security.sh` / `check-security.ps1`"
+      - file: presets/mas-core/templates/ci/security.yml
+        contains: 'bash "${MAS_SCRIPTS}/check-security.sh"'
+
+  - id: phpmd
+    stacks: [cakephp2-mysql, moodle3, moodle5-plugin, moodle5-portal, laravel-inertia-react]
+    name: PHPMD with the stack ruleset
+    category: quality
+    tool: "PHPMD 2.15.0 (phar in pr-hygiene.yml) with .specify/templates/phpmd.xml"
+    why: "Decision t31u: PHPMD is mandatory with useful rules in every PHP stack; new findings block (legacy stacks report)."
+    proof:
+      gate: "check-clean-diff (pr-hygiene.yml)"
+      kit_tests:
+        - tests/test_mas_hygiene.py::test_d26_01_phpmd_ruleset_per_stack
+        - tests/test_mas_hygiene.py::test_d23_17_phpmd_and_laravel_eslint
+    evidence:
+      - file: .specify/templates/phpmd.xml
+      - contains: {path: .github/workflows/pr-hygiene.yml, pattern: "phpmd"}
+    docs:
+      - stack_field: hygiene_tools
+        contains: "PHPMD (stack ruleset)"
+
+  - id: jscpd
+    stacks: [cakephp2-mysql, moodle3, moodle5-plugin, moodle5-portal, laravel-inertia-react, nestjs-react]
+    name: jscpd duplication check
+    category: quality
+    tool: "jscpd with .specify/templates/jscpd.json"
+    why: "Principle XIII: copy-paste blocks are measured on the diff in every stack."
+    proof:
+      gate: "check-clean-diff"
+      kit_tests:
+        - tests/test_mas_hygiene.py::test_d26_05_jscpd_clones_and_eslint_parse_errors
+    evidence:
+      - file: .specify/templates/jscpd.json
+    per_stack:
+      nestjs-react:
+        tool: "jscpd (root devDependency) in check-quality-baseline.mjs"
+        evidence:
+          - package: {manifest: package.json, name: jscpd}
+        docs:
+          - stack_field: hygiene_tools
+            contains: "jscpd"
+    docs:
+      - stack_field: hygiene_tools
+        contains: "jscpd"
+
+  - id: eslint
+    stacks: [laravel-inertia-react, nestjs-react]
+    name: ESLint on the TypeScript front
+    category: quality
+    tool: "ESLint flat config (eslint.config.js) plus eslint.clean.config.mjs for the clean-code gate"
+    why: "Decision t31u: ESLint always runs on JS/TS; check-clean-diff fails loudly when it cannot load."
+    proof:
+      gate: "check-clean-diff (ESLint on touched files)"
+      kit_tests:
+        - tests/test_mas_hygiene.py::test_d26_02_eslint_clean_configs
+        - tests/test_mas_hygiene.py::test_d25_06_clean_diff_eslint_load_failure_is_loud
+    evidence:
+      - package: {manifest: package.json, name: eslint}
+      - file: [eslint.config.js, eslint.config.mjs]
+      - file: eslint.clean.config.mjs
+    docs:
+      - stack_field: hygiene_tools
+        contains: "ESLint"
+
+  - id: testing-kit
+    stacks: [cakephp2-mysql, moodle3, moodle5-plugin, moodle5-portal, laravel-inertia-react]
+    name: Testing kit workflow
+    category: testing
+    tool: ".github/workflows/tests.yml from the MAS testing kit (unit, integration, e2e jobs)"
+    why: "Principle V: every PR runs the stack's test jobs with the pinned runner and actions."
+    proof:
+      gate: "tests.yml + check_testing_config.py"
+      kit_tests:
+        - tests/test_mas_testing_kit.py::test_init_installs_kit_and_checker_passes
+    evidence:
+      - file: .github/workflows/tests.yml
+      - file: .specify/testing/check_testing_config.py
+    docs:
+      - file: docs/mas/testing-kits.md
+        contains: "installs an automated testing kit for the"
+
+  # --- Moodle (moodle3, moodle5-plugin, moodle5-portal) -----------------------
+  # Paths use **/ so a single plugin at the root, local/<name> (Moodle 3) and
+  # public/<type>/<name> (Moodle 5 portal) all match; moodle-core is skipped.
+  - id: moodle-semgrep-rules
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Moodle Semgrep rules
+    category: sast
+    controls: [1, 2, 3, 4, 5, 8]
+    tool: ".specify/semgrep/mas-security-moodle.yml"
+    why: "Stack rules for require_login/require_capability, raw superglobals, unescaped echo, SQL concatenation, sesskey and forced debug."
+    proof:
+      gate: check-security
+      semgrep_rules: [mas-moodle-entry-without-require-login, mas-moodle-entry-without-capability, mas-moodle-raw-superglobal, mas-moodle-echo-unescaped, mas-moodle-sql-concat, mas-moodle-state-change-without-sesskey, mas-moodle-debug-forced]
+    evidence:
+      - file: .specify/semgrep/mas-security-moodle.yml
+    docs:
+      - file: docs/mas/security-gate.md
+        contains: "| mas-security-moodle.yml | `mas-moodle-entry-without-require-login` | ERROR | 1 |"
+
+  - id: moodle-entrypoints
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: require_login and require_capability on every entry point
+    category: security
+    controls: [1]
+    tool: "require_login(null, false) then require_capability() in the right context; check-moodle-entrypoints on new PHP files"
+    why: "Control 1: deny by default on pages, AJAX, external functions, tasks and CLI."
+    proof:
+      gate: "check-moodle-entrypoints (pr-hygiene)"
+      semgrep_rules: [mas-moodle-entry-without-require-login, mas-moodle-entry-without-capability]
+      kit_tests:
+        - tests/test_mas_hygiene.py::test_d23_18_moodle_entrypoint
+    evidence:
+      - file: [".specify/scripts/bash/check-moodle-entrypoints.sh", ".specify/scripts/powershell/check-moodle-entrypoints.ps1"]
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "llama a `require_login()` (con `require_login(null, false)` para no aceptar el invitado automático)"
+      - stack_field: security_controls
+        contains: "`require_capability"
+
+  - id: moodle-capabilities
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Capabilities declared in db/access.php
+    category: security
+    controls: [1]
+    tool: "db/access.php without the guest archetype"
+    why: "Control 1: every protected action has its own capability; guest never inherits it."
+    proof:
+      project_test: "Playwright: guest or user without the role gets the nopermissions error page"
+    evidence:
+      - file: "**/db/access.php"
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "La capability se declara en `db/access.php` sin el arquetipo `guest`"
+
+  - id: moodle-sesskey
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: sesskey on every state change
+    category: security
+    controls: [2]
+    tool: "moodleform, or data_submitted() + require_sesskey()"
+    why: "Control 2: no state change on GET without sesskey."
+    proof:
+      semgrep_rules: [mas-moodle-state-change-without-sesskey]
+      project_test: "Playwright: action without sesskey gets invalidsesskey and changes nothing"
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "`data_submitted()` y `require_sesskey()`"
+      - stack_field: security_controls
+        contains: "sesskey"
+
+  - id: moodle-params
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: required_param / optional_param with strict PARAM_*
+    category: security
+    controls: [3]
+    tool: "required_param(), optional_param(), clean_param(), moodleform validation(), execute_parameters()"
+    why: "Control 3: no raw superglobals; PARAM_RAW needs a reason in the plan."
+    proof:
+      semgrep_rules: [mas-moodle-raw-superglobal, mas-moodle-param-raw, mas-moodle-sql-concat]
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "`required_param()` y `optional_param()` con el `PARAM_*` más estricto"
+
+  - id: moodle-output
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: s(), format_string() and format_text()
+    category: security
+    controls: [4]
+    tool: "s(), format_string(), format_text(), html_writer, $OUTPUT, Mustache {{ }}"
+    why: "Control 4: output escaping with the right context."
+    proof:
+      semgrep_rules: [mas-moodle-echo-unescaped]
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "`s()` para texto plano, `format_string()` y `format_text()` con el contexto"
+      - stack_field: security_controls
+        contains: "format_string"
+
+  - id: moodle-no-forced-debug
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Plugin never forces $CFG->debug
+    category: security
+    controls: [5, 8]
+    tool: "Site config.php / plugin settings for secrets; debugdisplay 0 in production"
+    why: "Controls 5 and 8: secrets stay out of the plugin repo and production shows no debug output."
+    proof:
+      semgrep_rules: [mas-moodle-debug-forced]
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "El plugin no fuerza `$CFG->debug` ni `$CFG->debugdisplay`"
+      - stack_field: security_controls
+        contains: "Do not force `$CFG->debug` or `$CFG->debugdisplay` from plugin code"
+
+  - id: moodle-core-cookies
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Core session cookies (cookiesecure, cookiehttponly)
+    category: security
+    controls: [6]
+    tool: "$CFG->cookiesecure and $CFG->cookiehttponly in the site config"
+    why: "Control 6 (decision t35u): Secure in production, off only over local HTTP; plugin cookies carry secure, httponly and samesite."
+    proof:
+      project_test: "plan row names the site setting"
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "`$CFG->cookiesecure` en producción con HTTPS"
+
+  - id: moodle-lockout
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Core login lockout, enabled and checked
+    category: security
+    controls: [7]
+    tool: "lockoutthreshold / lockoutwindow / lockoutduration; Check API check in lib.php (<plugin>_security_checks()) that fails when lockoutthreshold is 0"
+    why: "Control 7 (decision t35u): in Moodle, login throttling means core lockout enabled and tested."
+    proof:
+      project_test: "Behat: lockout after lockoutthreshold failed logins; the security check fails with lockoutthreshold 0"
+    evidence:
+      - contains: {path: "**/lib.php", pattern: "lockoutthreshold"}
+      - contains: {path: ["**/tests/**/*.feature", "**/tests/**/*.php", "e2e/**/*.ts"], pattern: "lockoutthreshold"}
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "El bloqueo del core se activa con `lockoutthreshold`"
+      - stack_field: security_controls
+        contains: "Login throttling is mandatory: enable core lockout (`lockoutthreshold`, `lockoutwindow`, `lockoutduration`)"
+
+  - id: moodle-events
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: Own events for administrative changes
+    category: security
+    controls: [9]
+    tool: "\\local_x\\event\\... extending \\core\\event\\base"
+    why: "Control 9: administrative actions and permission or data changes emit an event; core logs failed logins and denials."
+    proof:
+      project_test: "Behat: the action shows the event in the site logs (report/log)"
+    docs:
+      - file: "presets/mas-stack-{stack}/templates/mas-stack-{stack}.md"
+        contains: "emiten un evento propio"
+
+  - id: moodle-phpcs
+    stacks: [moodle3, moodle5-plugin, moodle5-portal]
+    name: phpcs gate (moodle-extra plus MAS additions)
+    category: quality
+    tool: "phpcs 3.13 with moodlehq/moodle-cs 3.9 (moodle-extra, the standard moodle-plugin-ci runs) and .specify/templates/phpcs.xml"
+    why: "Decision 2026-11-30: phpcs is a mandatory gate in Moodle. It owns format, naming, docblocks, boilerplate and MOODLE_INTERNAL; PHPMD owns size and complexity. Only added lines count, so inherited code needs no baseline."
+    proof:
+      gate: "check-static (pr-hygiene.yml, static_gates: phpcs)"
+      kit_tests:
+        - tests/test_mas_static_gates.py::test_d31_02_phpcs_counts_only_added_lines
+        - tests/test_mas_static_gates.py::test_d31_03_kit_phpcs_rulesets_flag_real_violations
+    evidence:
+      - file: .specify/templates/phpcs.xml
+      - contains: {path: .specify/hygiene.yml, pattern: "^  - \"phpcs\""}
+      - contains: {path: .github/workflows/pr-hygiene.yml, pattern: "check-static\\.sh"}
+    docs:
+      - stack_field: hygiene_tools
+        contains: "moodle-extra from moodle-cs"
+      - file: docs/mas/clean-code-gate.md
+        contains: "moodle-extra"

@@ -85,7 +85,8 @@ def load_junit(path: Path) -> dict:
     if not path.is_file():
         return stats
     try:
-        root = ET.parse(path).getroot()
+        # JUnit XML written by this job's own test runner, not untrusted input.
+        root = ET.parse(path).getroot()  # nosemgrep: use-defused-xml-parse -- trusted CI artifact
     except ET.ParseError:
         return stats
 

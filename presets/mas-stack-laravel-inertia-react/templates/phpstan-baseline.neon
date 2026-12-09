@@ -1,0 +1,3 @@
+# Inherited code only (PHPStan level 6). It may only shrink: see phpstan.neon.dist.
+parameters:
+    ignoreErrors: []

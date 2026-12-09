@@ -618,10 +618,21 @@ def register(app: typer.Typer) -> None:
                     )
                     selected_ai = detected_key
                 else:
-                    default_integration = resolve_default_init_integration()
+                    # No silent default: without a prompt and without an installed
+                    # integration, the choice must be explicit.
+                    from ._agent_config import (
+                        DEFAULT_INIT_INTEGRATION_ENV_VAR,
+                        explicit_default_init_integration,
+                        missing_integration_message,
+                    )
+
+                    default_integration = explicit_default_init_integration()
+                    if default_integration is None:
+                        console.print(f"[red]Error:[/red] {_escape_markup(missing_integration_message())}")
+                        raise typer.Exit(1)
                     console.print(
-                        f"[dim]Non-interactive session detected: defaulting to '{default_integration}'. "
-                        "Use --integration to choose a different agent.[/dim]"
+                        f"[dim]Non-interactive session detected: defaulting to '{default_integration}' "
+                        f"from {DEFAULT_INIT_INTEGRATION_ENV_VAR}. Use --integration to choose a different agent.[/dim]"
                     )
                     selected_ai = default_integration
             else:
@@ -759,6 +770,15 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(1) from exc
 
         external_skill_results: list = []
+
+        # Re-init over an existing kit install: refresh what the kit owns and
+        # report what was updated, kept, or is still stale.
+        from .kit_refresh import KitRefreshReport
+
+        refresh_report = KitRefreshReport(
+            active=(project_path / ".specify" / "presets" / ".registry").is_file()
+            or (project_path / ".specify" / "memory" / "constitution.md").is_file()
+        )
 
         with Live(
             tracker.render(), console=console, refresh_per_second=8, transient=_transient
@@ -923,9 +943,18 @@ def register(app: typer.Typer) -> None:
                 install_mas_stack_presets(
                     project_path,
                     mas_stack,
+                    report=refresh_report,
                     previous_stack=recorded_stack if isinstance(recorded_stack, str) else None,
                 )
-                tracker.complete("mas-presets", " + ".join(mas_stack.preset_composition))
+                preset_detail = " + ".join(mas_stack.preset_composition)
+                if refresh_report.active:
+                    refreshed = [
+                        path.rsplit("/", 1)[-1]
+                        for path, _ in refresh_report.updated
+                        if path.startswith(".specify/presets/")
+                    ]
+                    preset_detail += f" (updated: {', '.join(refreshed)})" if refreshed else " (already current)"
+                tracker.complete("mas-presets", preset_detail)
                 # Preset installation replaces managed agent commands after setup.
                 # Refresh only files setup owns, preserving untouched recovery marks.
                 from .integrations._helpers import _resync_manifest_after_registration
@@ -1024,8 +1053,18 @@ def register(app: typer.Typer) -> None:
                 ensure_executable_scripts(project_path, tracker=tracker)
 
                 # Write stack memory files and constitution
-                ensure_constitution_from_template(project_path, tracker=tracker)
+                if refresh_report.active:
+                    from .kit_refresh import refresh_constitution
+
+                    refresh_constitution(project_path, tracker, refresh_report)
+                else:
+                    ensure_constitution_from_template(project_path, tracker=tracker)
                 write_stack_memory_files(project_path, mas_stack)
+                if refresh_report.active:
+                    refresh_report.mark_updated(
+                        ".specify/{scripts,templates,reference,testing,semgrep}, hygiene.yml, memory/stack*.md",
+                        "kit-owned, rewritten",
+                    )
 
                 # Ensure .gitignore
                 tracker.start("gitignore")
@@ -1112,7 +1151,17 @@ def register(app: typer.Typer) -> None:
                 if mas_stack is not None:
                     apply_mas_git_commit_style(project_path)
 
-                tracker.complete("final", "project ready")
+                if refresh_report.active:
+                    from .kit_refresh import stale_presets
+
+                    for preset_id in stale_presets(project_path, mas_stack.preset_composition):
+                        refresh_report.mark_stale(
+                            f".specify/presets/{preset_id} still differs from the kit preset"
+                        )
+                if refresh_report.is_current:
+                    tracker.complete("final", "project ready")
+                else:
+                    tracker.error("final", "kit content not current — see below")
             except (typer.Exit, SystemExit):
                 raise
             except Exception as e:
@@ -1153,7 +1202,35 @@ def register(app: typer.Typer) -> None:
 
         if _transient:
             console.print(tracker.render())
-        lifecycle_success("\n[bold green]Project ready.[/bold green]")
+        if refresh_report.active:
+            from .kit_refresh import constitution_version
+
+            kit_version = get_speckit_version()
+            live_constitution = project_path / ".specify" / "memory" / "constitution.md"
+            constitution_now = (
+                constitution_version(live_constitution.read_bytes())
+                if live_constitution.is_file()
+                else None
+            )
+            console.print()
+            console.print(
+                Panel(
+                    "\n".join(refresh_report.render_lines() or ["Nothing to refresh."]),
+                    title=(
+                        f"Kit refresh — specify {kit_version}, constitution "
+                        f"{constitution_now or 'missing'}"
+                    ),
+                    border_style="green" if refresh_report.is_current else "red",
+                    padding=(1, 2),
+                )
+            )
+        if refresh_report.is_current:
+            lifecycle_success("\n[bold green]Project ready.[/bold green]")
+        else:
+            lifecycle_success(
+                "\n[bold yellow]Project initialized, but NOT up to date with the kit.[/bold yellow] "
+                "Resolve the items under 'Not up to date' and run init again."
+            )
 
         # Show external skills report if any
         if external_skill_results:

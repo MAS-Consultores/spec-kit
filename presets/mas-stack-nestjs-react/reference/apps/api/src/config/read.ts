@@ -16,3 +16,11 @@ export function configNumber(config: ConfigService, name: keyof AppEnv): number 
   }
   return value;
 }
+
+export function configFlag(config: ConfigService, name: keyof AppEnv): boolean {
+  const value: unknown = config.get(name);
+  if (typeof value !== "boolean") {
+    throw new Error(`Missing ${name}. Add the variable to the config module and .env.example.`);
+  }
+  return value;
+}

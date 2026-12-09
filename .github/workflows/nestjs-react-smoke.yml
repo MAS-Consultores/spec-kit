@@ -505,6 +505,7 @@ jobs:
           SEED_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/e2e
           JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
           JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+          CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
           LOGIN_THROTTLE_LIMIT: "1000"
           MCP_ENABLED: "true"
         run: |
@@ -731,6 +732,7 @@ jobs:
           SEED_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/e2e
           JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
           JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+          CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
           LOGIN_THROTTLE_LIMIT: "1000"
           MCP_ENABLED: "true"
         run: |

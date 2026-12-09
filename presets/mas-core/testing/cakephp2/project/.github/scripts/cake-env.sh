@@ -44,8 +44,26 @@ echo "CAKE_BIN=$CAKE_BIN"
 echo "APP_PATH=$APP_PATH"
 echo "WEBROOT=$WEBROOT"
 
+# Security.salt y Security.cipherSeed salen del entorno (principio I, control 5),
+# nunca de un literal en el repo. En CI, si el workflow no los define, se generan
+# al azar para esta corrida: los tests no dependen de su valor. 20 valores de
+# 16 bits dan siempre al menos 20 dígitos para el cipherSeed.
+if [ -z "${CAKE_SECURITY_SALT:-}" ]; then
+  CAKE_SECURITY_SALT=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+fi
+if [ -z "${CAKE_CIPHER_SEED:-}" ]; then
+  CAKE_CIPHER_SEED=$(od -An -N40 -tu2 /dev/urandom | tr -dc '0-9' | cut -c1-29)
+fi
+export CAKE_SECURITY_SALT CAKE_CIPHER_SEED
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "::add-mask::$CAKE_SECURITY_SALT"
+  echo "::add-mask::$CAKE_CIPHER_SEED"
+fi
+
 if [ -n "${GITHUB_ENV:-}" ]; then
   {
+    echo "CAKE_SECURITY_SALT=$CAKE_SECURITY_SALT"
+    echo "CAKE_CIPHER_SEED=$CAKE_CIPHER_SEED"
     echo "CAKE_ROOT=$CAKE_ROOT"
     echo "CAKE_BIN=$CAKE_BIN"
     echo "APP_PATH=$APP_PATH"

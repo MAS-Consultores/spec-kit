@@ -49,7 +49,7 @@ if ($mysqli->connect_errno) {
     fwrite(STDERR, "mysqli: {$mysqli->connect_error}\n");
     exit(1);
 }
-$mysqli->set_charset('utf8');
+$mysqli->set_charset('utf8mb4');
 
 // Fallback sin salt de Cake: solo útil si tu auth acepta el hash que generes vos.
 // Mejor usá PlaywrightSeedShell.

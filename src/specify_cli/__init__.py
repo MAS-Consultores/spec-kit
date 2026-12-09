@@ -423,21 +423,55 @@ SKILL_DESCRIPTIONS = {
 def install_mas_stack_presets(
     project_path: Path,
     mas_stack: MasStack,
+    report: "kit_refresh.KitRefreshReport | None" = None,
     *,
     previous_stack: str | None = None,
 ) -> None:
-    """Install bundled MAS core and stack presets for stack-aware init."""
+    """Install bundled MAS core and stack presets for stack-aware init.
+
+    Over an existing install, a preset whose content differs from the bundled
+    one is reinstalled (all presets of the plan, in plan order, so composed
+    commands resolve as on a fresh init). Root tooling files copied from the
+    previous ``.specify/reference`` are refreshed when unmodified.
+    """
+    from .kit_refresh import (
+        discard_snapshot,
+        preset_differs,
+        refresh_skeleton_from_reference,
+        snapshot_tree,
+    )
+    import shutil
     from .presets import PresetManager
 
     manager = PresetManager(project_path)
     speckit_ver = get_speckit_version()
 
+    plan = []
     for preset_id, priority in mas_stack.preset_install_plan:
         bundled_path = _locate_bundled_preset(preset_id)
         if bundled_path is None:
             raise RuntimeError(f"Bundled MAS preset '{preset_id}' was not found")
-        if not manager.registry.is_installed(preset_id):
+        plan.append((preset_id, priority, bundled_path))
+
+    installed = [manager.registry.is_installed(preset_id) for preset_id, _, _ in plan]
+    outdated = [
+        preset_id
+        for (preset_id, _, bundled_path), present in zip(plan, installed)
+        if present and preset_differs(bundled_path, project_path / ".specify" / "presets" / preset_id)
+    ]
+    reinstall = bool(outdated)
+    for (preset_id, priority, bundled_path), present in zip(plan, installed):
+        if not present:
             manager.install_from_directory(bundled_path, speckit_ver, priority=priority)
+            if report is not None and report.active:
+                report.mark_updated(f".specify/presets/{preset_id}", "installed")
+        elif reinstall:
+            manager.install_from_directory(bundled_path, speckit_ver, priority=priority, force=True)
+            if report is not None:
+                detail = "content differed from the kit" if preset_id in outdated else "reinstalled with the plan"
+                report.mark_updated(f".specify/presets/{preset_id}", detail)
+        elif report is not None:
+            report.mark_current(preset_id)
         reference = bundled_path / "reference"
         if not reference.is_dir():
             from ._assets import _repo_root
@@ -446,19 +480,43 @@ def install_mas_stack_presets(
             if alt.is_dir():
                 reference = alt
         if reference.is_dir():
-            import shutil
-
             dest = project_path / ".specify" / "reference"
-            if dest.exists():
-                shutil.rmtree(dest)
-            shutil.copytree(reference, dest)
+            previous = snapshot_tree(dest) if report is not None and report.active else None
+            try:
+                if dest.exists():
+                    shutil.rmtree(dest)
+                shutil.copytree(reference, dest)
+                if report is not None and report.active:
+                    refresh_skeleton_from_reference(project_path, previous, dest, report)
+            finally:
+                discard_snapshot(previous)
 
     from .mas import install_conventional_commit_assets, install_hygiene_assets
     from .mas_testing import install_testing_kit
 
+    # Root files the kit owns and rewrites on every init (the gate config and
+    # the PR workflow; CODEOWNERS and .gitignore are merged, never replaced).
+    kit_owned_root = (
+        "eslint.clean.config.mjs",
+        ".github/workflows/pr-hygiene.yml",
+        ".github/CODEOWNERS",
+        ".github/pull_request_template.md",
+        ".github/PROMOTION_TEMPLATE.md",
+        ".gitignore",
+    )
+    before = {
+        rel: (project_path / rel).read_bytes() if (project_path / rel).is_file() else None
+        for rel in kit_owned_root
+    }
     install_conventional_commit_assets(project_path)
-    install_hygiene_assets(project_path, mas_stack, previous_stack=previous_stack)
-    install_testing_kit(project_path, mas_stack)
+    install_hygiene_assets(project_path, mas_stack, report=report, previous_stack=previous_stack)
+    if report is not None and report.active:
+        for rel, old in before.items():
+            path = project_path / rel
+            new = path.read_bytes() if path.is_file() else None
+            if new is not None and new != old:
+                report.mark_updated(rel, "kit-owned" if old is not None else "added by the kit")
+    install_testing_kit(project_path, mas_stack, report=report)
 
 
 def ensure_constitution_from_template(project_path: Path, tracker: StepTracker | None = None) -> None:

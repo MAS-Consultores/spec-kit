@@ -3,8 +3,9 @@
  * Bootstrap de la suite unitaria aislada del proyecto (tests/phpunit.xml).
  *
  * NO arranca Moodle: solo define lo mínimo para poder incluir helpers PHP puros del
- * proyecto y que las clases de test puedan extender `advanced_testcase` igual que en
- * la capa de integración. Así el mismo archivo *_test.php sirve en las dos capas.
+ * proyecto y que las clases de test puedan extender `advanced_testcase` como en Moodle.
+ * El kit no corre el PHPUnit del core: lo que necesita BD o capabilities va en Behat o
+ * Playwright.
  */
 declare(strict_types=1);
 
@@ -25,7 +26,7 @@ if (!class_exists('advanced_testcase', false)) {
      * Sustituto de \advanced_testcase cuando no hay core: hereda las aserciones reales de PHPUnit.
      */
     class advanced_testcase extends \PHPUnit\Framework\TestCase {
-        /** En integración existe de verdad; aquí es un no-op para que el mismo test compile. */
+        /** Con core existe de verdad; aquí es un no-op para que el test compile sin Moodle. */
         protected function resetAfterTest(bool $reset = true): void {
         }
     }

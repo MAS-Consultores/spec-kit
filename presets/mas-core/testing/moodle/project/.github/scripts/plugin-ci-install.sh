@@ -7,8 +7,14 @@
 # contiene moodle/ y ci/) dentro de moodle/<tipo>/<nombre>. Se copiaba el core dentro de sí mismo.
 # Ahora el plugin se copia limpio a $RUNNER_TEMP/plugin-src (sin .git, .github, e2e, ci, ...).
 #
+# Solo lo usa el job de Behat: el kit no corre el PHPUnit del core, así que se instala con
+# --no-init y se inicializa únicamente Behat. El config.php de moodle-plugin-ci trae
+# $CFG->behat_faildump_path (capturas y HTML de cada fallo); el script borra esa línea porque
+# el kit no guarda capturas.
+#
 # Uso: plugin-ci-install.sh            (necesita DB_*, MOODLE_BRANCH, MOODLE_PLUGIN_CI_CONSTRAINT)
-# Variables opcionales: MOODLE_CI_ROOT (default $RUNNER_TEMP o /tmp), MOODLE_PLUGIN_CI_NO_INIT=1.
+# Variables opcionales: DB_PORT (se pasa como --db-port), MOODLE_CI_ROOT (default $RUNNER_TEMP o /tmp), MOODLE_PLUGIN_CI_NO_INIT=1
+# (no inicializa ni Behat).
 set -euo pipefail
 
 WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
@@ -36,8 +42,9 @@ tar -C "$WORKSPACE" \
 
 ARGS=(install --plugin "$SRC" --moodle "$MOODLE" --data "$DATA"
   --db-host="${DB_HOST:-127.0.0.1}" --db-user="${DB_USER:-root}" --db-pass="${DB_PASS:-}"
-  --no-plugin-node)
-[ "${MOODLE_PLUGIN_CI_NO_INIT:-0}" = 1 ] && ARGS+=(--no-init)
+  --no-plugin-node --no-init)
+# Puerto de la base de datos: moodle-plugin-ci usa el del motor por defecto si no se le pasa.
+[ -n "${DB_PORT:-}" ] && ARGS+=(--db-port="$DB_PORT")
 
 # `install` hace `npm install grunt` en el directorio actual: se corre desde $ROOT (con un
 # package.json mínimo) para no dejar node_modules/ en el checkout ni subir a un package.json ajeno.
@@ -57,6 +64,11 @@ if [ -f "$MOODLE/public/lib/setup.php" ]; then
   PUBLIC="$MOODLE/public"
 else
   PUBLIC="$MOODLE"
+fi
+# Sin capturas de Behat: Moodle solo guarda capturas/HTML de fallos si behat_faildump_path existe.
+sed -i '/behat_faildump_path/d' "$MOODLE/config.php"
+if [ "${MOODLE_PLUGIN_CI_NO_INIT:-0}" != 1 ]; then
+  php "$PUBLIC/admin/tool/behat/cli/init.php"
 fi
 COMPONENT="$(sed -n "s/.*\$plugin->component[[:space:]]*=[[:space:]]*['\"]\([a-z0-9_]*\)['\"].*/\1/p" "$SRC/version.php" | head -n 1)"
 

@@ -40,7 +40,15 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - name: Keep the summary script (the metrics branch does not have it)
+        shell: bash
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          cp "${s}" "${RUNNER_TEMP}/ci-summary.sh" || true
+
       - name: Download the trusted harness artifact
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
@@ -52,12 +60,14 @@ jobs:
           find "$RUNNER_TEMP/artifacts" -type f -name '*.jsonl' -print > "$RUNNER_TEMP/jsonl-list.txt"
 
       - name: Merge runs
+        id: merge
         run: |
           set -euo pipefail
           mapfile -t files < "$RUNNER_TEMP/jsonl-list.txt"
           node scripts/merge-week-metrics.mjs --out "$RUNNER_TEMP/metrics-out" "${files[@]}"
 
       - name: Push the metrics branch
+        id: push
         run: |
           set -euo pipefail
           git fetch origin metrics || true
@@ -75,3 +85,20 @@ jobs:
           git -c user.email="41898282+github-actions[bot]@users.noreply.github.com" -c user.name="github-actions[bot]" \
             commit -F "$RUNNER_TEMP/commit-msg.txt" || exit 0
           git push origin metrics
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          # The push step switches to the metrics branch, so use the copy saved before it.
+          s="${RUNNER_TEMP}/ci-summary.sh"
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "📊 Harness weekly: métricas del arnés de calidad" \
+            --que "Tras cada Lint gates verde en main, junta la telemetría del arnés (qué gates corren, cuáles fallan y cuánto tardan) y la publica en la rama metrics (docs/metrics/runs.jsonl y harness.md)." \
+            --porque "Sirve para saber qué reglas generan más fricción al equipo y ajustarlas con datos, no por intuición. No bloquea ningún PR." \
+            --paso "Descargar el artefacto de telemetría del run de main::${{ steps.download.outcome }}::El run de Lint gates no dejó el artefacto harness-telemetry; revisa que ese run haya subido el artefacto." \
+            --paso "Juntar los runs de la semana::${{ steps.merge.outcome }}::Abre el log: scripts/merge-week-metrics.mjs no pudo leer algún .jsonl." \
+            --paso "Publicar en la rama metrics::${{ steps.push.outcome }}::Revisa que el workflow tenga contents: write y que la rama metrics no esté protegida."
+          exit 0

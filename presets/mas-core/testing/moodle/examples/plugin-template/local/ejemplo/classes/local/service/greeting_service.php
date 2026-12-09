@@ -6,7 +6,7 @@ namespace local_ejemplo\local\service;
  *
  * Mantener la lógica pura en clases así permite probarla en la capa unitaria aislada
  * (tests/phpunit.xml del plugin) sin arrancar el core. Lo que toque $DB va a un
- * repository y se prueba en *_integration_test.php.
+ * repository y su comportamiento se prueba en Behat o Playwright.
  */
 final class greeting_service {
     public const MAX_LENGTH = 40;

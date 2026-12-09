@@ -57,11 +57,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Create the upgrade database
+        id: db
         env:
           PGPASSWORD: postgres
         run: psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE upgrade'
 
       - name: Migrate base, seed, deploy new migrations
+        id: upgrade
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/upgrade
         run: |
@@ -69,4 +71,20 @@ jobs:
           git fetch origin "${GITHUB_BASE_REF}"
           pnpm install --frozen-lockfile
           pnpm db:generate
-          node scripts/upgrade-on-data.mjs
+          bash .specify/scripts/bash/ci-summary.sh gate "${RUNNER_TEMP}/ci-gates.tsv" "Migrar la base, sembrar datos y aplicar tus migraciones" "Corrige la migración nueva." -- node scripts/upgrade-on-data.mjs
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🗄️ Upgrade on existing data: migraciones sobre datos reales" \
+            --que "Levanta una base de datos con el esquema de la rama base, la llena con datos de ejemplo y aplica encima las migraciones de tu PR." \
+            --porque "Una migración que funciona en una base vacía puede fallar o perder datos en producción, donde ya hay filas. Aquí se prueba el caso real antes del merge." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Creación de la base de datos de prueba::${{ steps.db.outcome }}::Es un problema del servicio Postgres del job: vuelve a lanzarlo." \
+            --paso "Migrar la base, sembrar datos y aplicar tus migraciones::${{ steps.upgrade.outcome }}::Corrige la migración nueva: debe aplicarse sobre datos existentes (valores por defecto en columnas nuevas NOT NULL, sin borrar columnas con datos)."
+          exit 0

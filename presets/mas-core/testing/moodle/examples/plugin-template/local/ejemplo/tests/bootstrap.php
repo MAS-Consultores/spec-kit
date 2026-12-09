@@ -3,10 +3,8 @@
  * Bootstrap de la suite aislada de local_ejemplo (sin Moodle core).
  *
  * Declarar advanced_testcase aquí hace que los *_test.php del plugin hereden las
- * aserciones reales de PHPUnit cuando corren sin core, y sigan funcionando sin cambios
- * cuando los ejecuta el PHPUnit de Moodle (donde advanced_testcase ya existe).
- *
- * Moodle ignora este archivo: no termina en _test.php y su init genera su propio phpunit.xml.
+ * aserciones reales de PHPUnit sin core. El kit no corre el PHPUnit del core: lo que
+ * necesita BD, capabilities o eventos se prueba en Behat o Playwright.
  *
  * @package local_ejemplo
  */

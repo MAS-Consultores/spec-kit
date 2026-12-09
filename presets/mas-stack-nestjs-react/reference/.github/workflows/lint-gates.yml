@@ -72,6 +72,8 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PATH_PREFIX: ${{ github.workspace }}/node_modules/.bin
+          # check-clean-diff builds clean_prerequisites (Prisma client, @demo/contracts) for typed ESLint.
+          DATABASE_URL: postgresql://127.0.0.1:5432/unused
         shell: bash
         run: |
           set -euo pipefail
@@ -161,3 +163,24 @@ jobs:
           test "${{ steps.gate-gaming.outcome }}" = "success"
           test "${{ steps.spec-traceability.outcome }}" = "success"
           test "${{ steps.new-deps.outcome }}" = "success"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🧹 Lint gates: higiene del PR, secretos y reglas del repositorio" \
+            --que "Corre en un solo job las revisiones rápidas del PR: secretos (gitleaks), mensajes de commit, higiene del PR (descripción, tamaño, tests, restos de depuración y código limpio del diff), oxlint, dependencias circulares (madge), atajos para saltar gates, trazabilidad de la spec y dependencias nuevas." \
+            --porque "Son reglas baratas que evitan los errores más comunes antes de gastar minutos en tests; cada fila dice qué falló y cómo arreglarlo." \
+            --paso "Secretos en el historial (gitleaks)::${{ steps.gitleaks.outcome }}::Quita el secreto del commit y rótalo; un falso positivo va en .gitleaks.toml con su motivo." \
+            --paso "Mensajes de commit (Conventional Commits)::${{ steps.commits.outcome }}::Reescribe el título del PR o los commits como tipo(alcance): descripción." \
+            --paso "Higiene del PR (descripción, tamaño, tests, depuración, código limpio)::${{ steps.pr-hygiene.outcome }}::Abre el log del paso pr-hygiene: cada check imprime el archivo y la línea; repítelo en local con .specify/scripts/bash/check-hygiene.sh." \
+            --paso "oxlint::${{ steps.oxlint.outcome }}::Corre pnpm exec oxlint en local y corrige los avisos." \
+            --paso "Dependencias circulares (madge)::${{ steps.madge.outcome }}::Rompe el ciclo que lista pnpm madge moviendo el tipo o la función compartida a un módulo propio." \
+            --paso "Atajos para saltar gates (gate-gaming)::${{ steps.gate-gaming.outcome }}::Quita el disable, skip o umbral rebajado, o justifícalo en la descripción del PR." \
+            --paso "Trazabilidad de la spec::${{ steps.spec-traceability.outcome }}::Cada criterio de aceptación de la spec necesita un test que lo nombre." \
+            --paso "Dependencias nuevas::${{ steps.new-deps.outcome }}::Justifica la dependencia nueva en la descripción del PR o usa una que ya esté en el proyecto."
+          exit 0

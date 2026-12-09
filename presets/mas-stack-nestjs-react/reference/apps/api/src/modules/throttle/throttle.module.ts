@@ -13,9 +13,7 @@ import { ThrottleRepository } from "./throttle.repository.js";
   providers: [ThrottleRepository, DbThrottlerStorage],
   exports: [DbThrottlerStorage],
 })
-class ThrottleStorageModule {
-  readonly label = "throttle-storage";
-}
+class ThrottleStorageModule {}
 
 @Module({
   imports: [
@@ -38,6 +36,4 @@ class ThrottleStorageModule {
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
   exports: [ThrottlerModule],
 })
-export class ThrottleModule {
-  readonly label = "throttle";
-}
+export class ThrottleModule {}

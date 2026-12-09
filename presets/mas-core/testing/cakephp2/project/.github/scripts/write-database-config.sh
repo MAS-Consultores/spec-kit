@@ -8,7 +8,7 @@ DB_PORT="${DB_PORT:-3306}"
 DB_NAME="${DB_NAME:-cakephp_test}"
 DB_USER="${DB_USER:-root}"
 DB_PASS="${DB_PASS:-root}"
-DB_ENCODING="${DB_ENCODING:-utf8}"
+DB_ENCODING="${DB_ENCODING:-utf8mb4}"
 
 WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
 APP_PATH="${APP_PATH:-}"

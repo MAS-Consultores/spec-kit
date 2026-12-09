@@ -69,21 +69,34 @@ jobs:
       DB_CONNECTION: sqlite
       DB_DATABASE: ":memory:"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests unitarios (Laravel)" \
+            --que "Ejecuta los tests unitarios de PHP (PHPUnit) y, si el proyecto tiene Vitest, los de JavaScript. Son rápidos y no usan una base de datos real." \
+            --porque "Es la red de seguridad más barata: si un unitario falla, la lógica de negocio cambió o se rompió."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: mbstring, xml, ctype, iconv, pdo_sqlite, sqlite3, bcmath
           coverage: none
           tools: composer:v2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: hashFiles('composer.lock') != ''
         with:
           path: vendor
@@ -157,21 +170,34 @@ jobs:
           --health-retries=10
           @@MYSQL_EXTRA_OPTIONS@@
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests de integración (Laravel)" \
+            --que "Ejecuta los tests Feature de Laravel contra MySQL: rutas, controladores, base de datos y páginas Inertia, sin abrir un navegador." \
+            --porque "Comprueba que las piezas funcionan juntas (HTTP, base de datos, autenticación) antes de probar el navegador."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: mbstring, xml, ctype, iconv, mysql, pdo_mysql, bcmath
           coverage: none
           tools: composer:v2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: hashFiles('composer.lock') != ''
         with:
           path: vendor
@@ -216,7 +242,7 @@ jobs:
             --junit reports/junit.xml \
             --extra "Feature tests (HTTP + Inertia). No es E2E: no abren el browser."
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: laravel-integracion-logs
@@ -230,7 +256,7 @@ jobs:
     outputs:
       playwright: ${{ steps.gate.outputs.playwright }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: gate
         run: |
           chmod +x .github/scripts/*.sh 2>/dev/null || true
@@ -244,6 +270,20 @@ jobs:
             fi
           fi
           cat "$GITHUB_OUTPUT"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚦 ¿Hay pruebas de navegador?" \
+            --que "Mira si el proyecto trae specs de Playwright en e2e/ o tests/e2e/; si no hay, el job de navegador se omite." \
+            --porque "Evita gastar minutos de CI levantando un navegador cuando el proyecto todavía no tiene pruebas e2e." \
+            --paso "Detección de pruebas de navegador::${{ steps.gate.outcome }}::Abre el log del paso: el script has-e2e.sh falló."
+          exit 0
 
   # ---------------------------------------------------------------------------
   e2e:
@@ -273,16 +313,29 @@ jobs:
           --health-retries=10
           @@MYSQL_EXTRA_OPTIONS@@
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 End to end con Playwright (Laravel)" \
+            --que "Instala la app, siembra un usuario, la sirve y ejecuta los specs de Playwright en un navegador real." \
+            --porque "Es lo más parecido a un usuario real: valida los flujos completos de la interfaz."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: mbstring, xml, ctype, iconv, mysql, pdo_mysql, bcmath
           coverage: none
           tools: composer:v2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
@@ -348,7 +401,7 @@ jobs:
             --junit "$JUNIT" \
             --extra "Playwright chromium (Node ${NODE_VERSION}) con usuario desechable; sin screenshots, video ni trace."
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: laravel-e2e-playwright

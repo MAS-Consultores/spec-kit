@@ -68,6 +68,7 @@ The following structure MUST be present for a valid `nestjs-react` project:
 ### Monorepo Root (Required)
 
 - [ ] `pnpm-workspace.yaml` with `packages: [apps/*, packages/*]` and an explicit `allowBuilds` map: `true` for `prisma`, `@prisma/engines`, `argon2`, `esbuild`, `@swc/core`, and `msw`; `false` for `@scarf/scarf`. pnpm 12 fails when an install script is omitted. Add new packages by hand (`true` only if the script is required). `pnpm approve-builds --all` writes `false`; do not use it as the source of truth.
+- [ ] Supply chain in `pnpm-workspace.yaml`: `minimumReleaseAge: 10080`, `trustPolicy: no-downgrade` and `blockExoticSubdeps: true` (Semgrep `pnpm-*` rules stay quiet). An exact version that `trustPolicy` rejects goes in `trustPolicyExclude` with a comment naming who checked the publisher and when; never turn the policy off.
 - [ ] Copy `package.json` and `pnpm-lock.yaml` from `.specify/reference/`. Do not run `npm view` to pick versions. TypeScript stays the lockfile pin (typescript-eslint peer exception).
 - [ ] `pnpm-lock.yaml` committed (NOT `package-lock.json` or `yarn.lock`)
 - [ ] Root `package.json` with:
@@ -197,6 +198,37 @@ The following structure MUST be present for a valid `nestjs-react` project:
 ## Higiene y código limpio
 
 Incluye la base mas-core sin reemplazar los gates existentes. La plantilla de PR, el denylist de basura y CODEOWNERS de auth, throttle, casl y uploads se agregan al reference. El título del PR no usa la exención `Merge `. El presupuesto de líneas del PR excluye lockfile, openapi, snapshots y código generado.
+
+## APIs nativas y código limpio
+
+Aplica los principios VII, VIII y XIII de la constitución. El plan registra lo elegido en la tabla **Design & Code Quality**.
+
+- Validación en el borde: el body se valida en el controlador (pipe con el esquema de `packages/contracts`, o `safeParse`) y un fallo responde 400/401 controlado. `schema.parse()` dentro del servicio deja escapar un `ZodError` como 500.
+- Configuración en un solo lugar: TTL, nombres y paths de cookies y URLs salen de `apps/api/src/config` (`@nestjs/config`), no de literales repetidos (`REFRESH_TTL_MS` y `"7d"` a la vez).
+- Textos visibles del front: `t()` de `react-i18next` con claves en los JSON de locale. Nada de copy en duro en componentes.
+- Dependencias: se inyectan por su interfaz o token (`Clock`, `IdGenerator`), no por la clase concreta; el repositorio no hace `new Date()` por su cuenta.
+- Código muerto: una export que solo usan los tests (por ejemplo un helper de `http.ts` que solo llama `test/api.e2e.ts`) o una clase sin consumidor (`JwtStrategy`) se borra o se usa en el mismo PR. Knip lo marca en CI.
+- CASL es un componente obligatorio del stack, no código muerto: `PermissionsGuard` decide `@Can()` con la ability de `createAppAbility` (`ability.cannot(...)` responde 403), nunca con un chequeo ad hoc como `scopes.includes(...)`. `auth.ability.ts`, `@casl/ability` y `@casl/prisma` se quedan aunque ninguna feature tenga todavía reglas por recurso; quitarlos exige cambiar la regla del stack, no una limpieza de código muerto (constitución XIII).
+- Errores: un `catch` que se traga un error de infraestructura y devuelve un valor por defecto no pasa; se registra y responde con un error controlado.
+- Comentarios del código de producción: en inglés como el resto del código y explican el porqué. Nada de "Bug corregido (specs/... FR-001)"; eso va al commit, al changelog o a la spec. Los tests sí nombran el `FR-xxx` que cubren (es el mapeo de requisitos que pide XIII), pero tampoco llevan historial.
+
+## Controles de seguridad nativos
+
+Aplica el principio I de la constitución. El plan llena la tabla **Security Controls** con una fila por punto de entrada y una por control base (1 a 9), cada una con su test del camino denegado o `N/A` con la razón. La deuda de seguridad que se deja va además en "Inherited problems left untouched" con categoría `security`. Los detalles de auth y MCP están en `.specify/memory/security-guidelines.md` y en la constitution del stack.
+
+1. **Acceso, denegado por defecto**: guards globales con `APP_GUARD`: `JwtAuthGuard`, que extiende `AuthGuard('jwt')` de `@nestjs/passport` con `JwtStrategy` (componente obligatorio del stack, no es código muerto) y exige sesión salvo con `@Public()`, y después `PermissionsGuard`, que decide cada `@Can()` con la ability de CASL. Cada handler lleva exactamente uno de `@Public()`, `@Authenticated()` o `@Can()`, y `scripts/check-casl.ts` lo verifica. Las excepciones se marcan con metadata de ruta, no con una regex sobre la URL. Test: supertest responde 401 sin sesión y 403 cuando CASL niega.
+2. **CSRF y métodos seguros**: double-submit firmado con `csrf-csrf` (componente obligatorio del stack; un guard CSRF hecho a mano no lo reemplaza): `CsrfGuard` llama a `validateRequest`, el token va atado al claim `csrf` del access token y se firma con `CSRF_SECRET`. Además rechaza `Sec-Fetch-Site: cross-site` y, cuando `CORS_ORIGIN` está definido, un `Origin` fuera de la lista, en toda mutación con cookie. `@SkipCsrf()` solo para clientes Bearer, como MCP. Ninguna mutación usa `@Get()`, y el logout es `@Post()`. Test: la mutación sin token o con un `Origin` ajeno responde 403.
+3. **Validación de entrada**: un pipe Zod con el esquema de `@demo/contracts` en cada body, query y param (el stack usa solo Zod, NO class-validator). Los esquemas son estrictos (`.strict()`, límites de largo), y cada rechazo es un 400 con la causa.
+4. **Escape de salida**: React escapa por defecto, y no se usa `dangerouslySetInnerHTML`. La API responde con DTOs de salida, no con el modelo de Prisma completo.
+5. **Secretos y flags**: `ConfigModule` valida el entorno con Zod, y los secretos no tienen fallback en el código. `.env.example` lista cada nombre con placeholder, y `scripts/check-env-example.mjs` lo verifica.
+6. **Cookies de sesión**: un solo lugar emite las cookies (`SessionCookies` en `modules/auth/session-cookies.service.ts`), con `httpOnly: true`, `sameSite: 'lax'`, `secure` en `true` y el prefijo `__Host-` (`path: '/'`, sin `domain`) en producción. El refresh vive en `/api/v1/auth`, así que usa `__Secure-`. Solo el desarrollo local con HTTP los apaga con `COOKIE_SECURE=false`. El refresh rota y el logout revoca la familia. Test: el `Set-Cookie` del login en modo producción lleva `Secure`, `HttpOnly`, `SameSite=Lax` y el nombre `__Host-` (`session-cookies.service.spec.ts` y `test/api.e2e.ts`).
+7. **Throttling del login**: `@nestjs/throttler` en `/auth/login` y en el reset, con storage compartido, más bloqueo por cuenta con el contador dentro de una transacción. Test: el intento que pasa el límite responde 429.
+8. **Sin fuga de errores**: el filtro global `AllExceptionsFilter` (`apps/api/src/modules/errors`) responde todo error como `{ code, message, requestId }` (también en el header `X-Request-Id`), registra el error completo con ese `requestId` y nunca devuelve stack, mensajes de Prisma ni rutas; `helmet()` activo y `NODE_ENV=production`. Test: un error interno y un error de Prisma responden con el cuerpo genérico.
+9. **Registro de seguridad**: `AuditModule` registra el login fallido, el 403, el 429 y los cambios administrativos, y el logger redacta tokens y cookies.
+
+MFA (TOTP) para roles administrativos es opcional: si el proyecto lo activa, lo prueba; si no, el plan lo deja escrito.
+
+**Gate automático (SAST y secretos).** `.specify/scripts/bash/check-security.sh` (o `powershell/check-security.ps1`) corre Semgrep con `.specify/semgrep/mas-security-nest.yml`, `mas-hygiene.yml` y los paquetes p/typescript, p/react, p/owasp-top-ten, más gitleaks; CI lo corre en `.github/workflows/security.yml` del esqueleto de referencia (gitleaks en `gitleaks.yml`). Bloquea un hallazgo ERROR/HIGH o un secreto nuevo en el diff del PR (`--base <merge-base>`); el escaneo completo está en modo `block`. Reglas del stack: handler sin `@Public()`, `@Authenticated()` ni `@Can()`, `res.cookie` sin `secure`/`httpOnly`, `dangerouslySetInnerHTML`, `stack` del error en la respuesta, `eval`. Un falso positivo se marca en la línea con `// nosemgrep: <regla> -- motivo` (o `gitleaks:allow`) y se justifica en el PR; no se borra la regla.
 
 ## Testing automático
 

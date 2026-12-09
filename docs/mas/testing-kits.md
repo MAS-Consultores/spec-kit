@@ -17,12 +17,19 @@ selected stack. The kits live in `presets/mas-core/testing/` and are rendered by
 
 ## Constitution
 
-Principle V of the shared constitution template (version 1.3.0) sets the test
+Principle V of the shared constitution template (since version 1.3.0) sets the test
 rules that the kits enforce: every acceptance criterion maps to at least one
 automated test, the plan's `Test Strategy` table picks the layer, CI never turns
 green by skipping tests, and Playwright never records screenshots, video or
 traces. Each stack's `Testing automático` section in
 `presets/mas-stack-<stack>/templates/` adds the concrete rules for its layers.
+`specify init --stack` copies those sections into `.specify/memory/stack.md`
+under `# Stack Conventions`, where the constitution points. Moodle stacks also
+explain there how to cover a `require_capability()` denial, which Behat cannot
+assert (Playwright on the error page). The Moodle kit does not run core PHPUnit
+(`advanced_testcase` with a database): its layers are isolated PHPUnit, Behat
+and Playwright, and Behat runs without `$CFG->behat_faildump_path` or `--dump`,
+so no failure screenshots are saved.
 
 ## Report warnings
 
@@ -80,16 +87,18 @@ TypeScript 7 is a separate upgrade of the whole skeleton, not of the e2e kit.
 When the repository is a single plugin (`version.php` with `$plugin->component`
 at the root), `.github/scripts/plugin-ci-install.sh` copies the plugin to
 `$RUNNER_TEMP/moodle-ci/plugin-src` and installs `moodle-plugin-ci`, Moodle and
-moodledata under `$RUNNER_TEMP/moodle-ci`, outside the checkout. PHPUnit runs
-`moodle-plugin-ci phpunit --log-junit`. Behat runs Moodle's
+moodledata under `$RUNNER_TEMP/moodle-ci`, outside the checkout, with
+`--no-init`; it deletes the `behat_faildump_path` line from moodle-plugin-ci's
+`config.php` and initializes Behat only. Unit tests use the root
+`tests/phpunit.xml` (isolated). Behat runs Moodle's
 `admin/tool/behat/cli/run.php --format=junit`, because `moodle-plugin-ci behat`
 has no JUnit output. The script removes `NODE_VERSION` from the
 `moodle-plugin-ci install` environment. Moodle's `npx grunt ignorefiles` needs
 the Node in Moodle's `.nvmrc` (Moodle 5.3: `>=22.11 <23`), and `moodle-plugin-ci`
 installs that version with the runner's nvm.
 
-Moodle 5.3 runs PHPUnit 12, which requires each test class name to match its
-file name. Plugin tests use the plugin namespace and a short class name, such as
+Moodle 5.3 pins PHPUnit 12 for the isolated suite, which requires each test
+class name to match its file name. Plugin tests use the plugin namespace and a short class name, such as
 `namespace local_x; final class greeter_test extends \advanced_testcase`.
 
 ## Install behavior

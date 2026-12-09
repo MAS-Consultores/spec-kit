@@ -6,42 +6,33 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import type { Request } from "express";
-import { AUTHENTICATED, CAN_KEY, IS_PUBLIC } from "./auth.decorators.js";
-import type { AccessPayload } from "./jwt-auth.guard.js";
-import { isMcpTransport } from "./session.token.js";
+import { createAppAbility, permissionRule } from "./auth.ability.js";
+import { AUTHENTICATED, CAN_KEY } from "./auth.decorators.js";
+import { guardedRequest } from "./guarded-request.guard.js";
+import type { SessionRequest } from "./session.token.js";
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    if (context.getType<string>() !== "http") {
-      return true;
+    const request = guardedRequest(this.reflector, context);
+    if (request !== null) {
+      this.enforce(request, context);
     }
-    const request = context.switchToHttp().getRequest<Request & { user?: AccessPayload }>();
-    if (isMcpTransport(request.originalUrl)) {
-      return true;
-    }
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic) {
-      return true;
-    }
-    this.enforce(request, context);
     return true;
   }
 
-  private enforce(request: Request & { user?: AccessPayload }, context: ExecutionContext): void {
+  private enforce(request: SessionRequest, context: ExecutionContext): void {
     const required = this.reflector.get<string | undefined>(CAN_KEY, context.getHandler());
     const isAuthenticated = this.reflector.get<boolean | undefined>(AUTHENTICATED, context.getHandler());
     if (isAuthenticated === true && request.user === undefined) {
       throw new UnauthorizedException();
     }
     if (required === undefined || required.length === 0) return;
-    const scopes = request.user?.scopes ?? [];
-    if (!scopes.includes(required)) throw new ForbiddenException();
+    const { action, subject } = permissionRule(required);
+    // CASL is the stack's authorization engine: the ability decides, not a list lookup.
+    const ability = createAppAbility(request.user?.scopes ?? []);
+    if (ability.cannot(action, subject)) throw new ForbiddenException();
   }
 }

@@ -5,7 +5,7 @@
  * Reglas:
  *  - Nombre de archivo *_test.php; una clase por archivo con el mismo nombre.
  *  - Solo probar funciones/clases PHP puras (formateo, parseo, reglas de negocio sin $DB).
- *  - Si necesitas $DB, generadores o $CFG real → va a tests/integration.
+ *  - Si necesitas $DB, generadores o $CFG real → va en Behat (tests/behat) o Playwright (e2e/).
  *
  * Reemplaza project_tests_require() por tu helper real y borra la función de ejemplo.
  */

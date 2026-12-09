@@ -11,6 +11,4 @@ import { AuthModule } from "../modules/auth/index.js";
   imports: [AuthModule],
   exports: [AuthModule],
 })
-export class AuthBridgeModule {
-  readonly label = "auth-bridge";
-}
+export class AuthBridgeModule {}

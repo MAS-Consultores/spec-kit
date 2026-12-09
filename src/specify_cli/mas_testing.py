@@ -165,8 +165,11 @@ def ensure_gitignore(project_path: Path, entries: tuple[str, ...] | list[str]) -
     prefix = ""
     if text:
         prefix = ("" if text.endswith("\n") else newline) + newline
+    from .integrations._file_changes import changing_file
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="") as handle:
+    # Journaled like every other init write, so a rolled-back init also restores the root .gitignore.
+    with changing_file(path), path.open("a", encoding="utf-8", newline="") as handle:
         handle.write(prefix + newline.join(block) + newline)
     return missing
 
@@ -280,11 +283,21 @@ def _mode_for(rel: str) -> int:
     return 0o755 if rel.endswith(_EXECUTABLE_SUFFIXES) or rel.endswith(CHECKER_NAME) else 0o644
 
 
-def install_testing_kit(project_path: Path, stack: MasStack) -> dict[str, list[str]] | None:
+def install_testing_kit(
+    project_path: Path,
+    stack: MasStack,
+    report: object | None = None,
+) -> dict[str, list[str]] | None:
     """Install the stack's testing kit. Return written and skipped project files.
+
+    Root files are written when missing. An existing root file is updated only
+    when it is still the copy the previous kit installed (the reference under
+    ``.specify/testing/project/``); a file the project changed is kept.
 
     Returns ``None`` when the stack has no kit (``nestjs-react``).
     """
+    from .kit_refresh import refresh_root_file
+
     from .integrations._file_changes import make_directories, write_text
     from .shared_infra import _write_shared_bytes
 
@@ -299,11 +312,26 @@ def install_testing_kit(project_path: Path, stack: MasStack) -> dict[str, list[s
     installed_root = project_path / INSTALLED_DIR
     written: list[str] = []
     skipped: list[str] = []
+    updated: list[str] = []
     if integration != "none":
         for rel, payload in rendered.project.items():
             dest = project_path / rel
             if dest.exists() or dest.is_symlink():
-                skipped.append(rel)
+                previous_path = installed_root / "project" / rel
+                previous = previous_path.read_bytes() if previous_path.is_file() else None
+                state = refresh_root_file(
+                    project_path,
+                    rel,
+                    payload,
+                    previous,
+                    report,  # type: ignore[arg-type]
+                    source_hint=f"{INSTALLED_DIR.as_posix()}/project/{rel}",
+                    mode=_mode_for(rel),
+                )
+                if state == "updated":
+                    updated.append(rel)
+                else:
+                    skipped.append(rel)
                 continue
             make_directories(dest.parent)
             _write_shared_bytes(project_path, dest, payload, mode=_mode_for(rel))
@@ -325,12 +353,18 @@ def install_testing_kit(project_path: Path, stack: MasStack) -> dict[str, list[s
         "playwright": {"version": PLAYWRIGHT_VERSION, **PLAYWRIGHT_ARTIFACTS},
         "project_files": sorted(rendered.project),
         "written": sorted(written),
+        "updated_unmodified": sorted(updated),
         "skipped_existing": sorted(skipped),
         "gitignore": list(gitignore_entries(kit)),
         "gitignore_added": gitignore_added,
     }
     write_text(installed_root / KIT_MANIFEST, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    return {"written": sorted(written), "skipped": sorted(skipped), "gitignore_added": gitignore_added}
+    return {
+        "written": sorted(written),
+        "updated": sorted(updated),
+        "skipped": sorted(skipped),
+        "gitignore_added": gitignore_added,
+    }
 
 
 def _install_checker_only(project_path: Path, stack: MasStack) -> None:

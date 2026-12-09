@@ -2,7 +2,6 @@
 # Escribe el config.php del Moodle de CI (MySQL 8.4 por defecto; Moodle 5.1 exige MySQL >= 8.4).
 #
 # Uso: write-config.sh <wwwroot> [--behat]
-#   write-config.sh http://localhost                 → integración (PHPUnit)
 #   write-config.sh http://127.0.0.1:8000 --behat    → esa URL es behat_wwwroot (wwwroot pasa a
 #                                                     MOODLE_NON_BEHAT_WWWROOT, default http://localhost)
 #                                                     y añade $CFG->behat_* con el perfil chrome
@@ -66,10 +65,9 @@ WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
 EXTRA_CONFIG_FILE="${EXTRA_CONFIG_FILE:-$WORKSPACE/.github/ci-config-extra.php}"
 
 DATAROOT="$HOME/moodledata"
-PHPUNIT_DATAROOT="$HOME/moodledata_phpunit"
 BEHAT_DATAROOT="$HOME/moodledata_behat"
-mkdir -p "$DATAROOT" "$PHPUNIT_DATAROOT" "$BEHAT_DATAROOT"
-chmod 0777 "$DATAROOT" "$PHPUNIT_DATAROOT" "$BEHAT_DATAROOT"
+mkdir -p "$DATAROOT" "$BEHAT_DATAROOT"
+chmod 0777 "$DATAROOT" "$BEHAT_DATAROOT"
 
 {
   cat <<EOF
@@ -89,17 +87,14 @@ global \$CFG;
 \$CFG->dataroot  = '${DATAROOT}';
 \$CFG->admin     = 'admin';
 \$CFG->directorypermissions = 02777;
-
-// PHPUnit (admin/tool/phpunit/cli/init.php)
-\$CFG->phpunit_dataroot = '${PHPUNIT_DATAROOT}';
-\$CFG->phpunit_prefix   = 't_';
 EOF
 
   if [ "$WITH_BEHAT" = 1 ]; then
     cat <<EOF
 
 // Behat (admin/tool/behat/cli/init.php). El sitio Behat se sirve con "php -S" en behat_wwwroot
-// y el navegador lo maneja chromedriver en el puerto 4444.
+// y el navegador lo maneja chromedriver en el puerto 4444. Sin \$CFG->behat_faildump_path:
+// el kit no guarda capturas ni HTML de los fallos.
 \$CFG->behat_wwwroot  = '${BEHAT_WWWROOT}';
 \$CFG->behat_prefix   = 'b_';
 \$CFG->behat_dataroot = '${BEHAT_DATAROOT}';

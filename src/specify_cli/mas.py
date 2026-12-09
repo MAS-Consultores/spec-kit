@@ -63,6 +63,19 @@ class MasStack:
     clean_code_mode: str = "block"
     clean_langs: tuple[str, ...] = ()
     entrypoint_kind: str = "none"
+    # "path => command": generated code the clean-code gate needs before it
+    # measures (typed ESLint). The gate builds a missing path or fails.
+    clean_prerequisites: tuple[str, ...] = ()
+    # Static analysis gates (check-static): phpcs, larastan, tsc. They block in
+    # every stack; phpcs counts added lines only, Larastan keeps a shrinking
+    # baseline for inherited code. tsc_projects defaults to tsconfig.json.
+    static_gates: tuple[str, ...] = ()
+    tsc_projects: tuple[str, ...] = ()
+    # Security gate (check-security): stack Semgrep rules installed under
+    # .specify/semgrep, registry packs, and whether a full scan blocks.
+    semgrep_rules: tuple[str, ...] = ()
+    semgrep_packs: tuple[str, ...] = ("p/owasp-top-ten",)
+    security_full_mode: str = "block"
 
     @property
     def stack_preset_id(self) -> str:
@@ -158,7 +171,12 @@ class MasStack:
             "",
             "Plans must cite how each security control is satisfied, how security "
             "evidence is produced, mark items not applicable with a reason, or "
-            "document an explicit approved deviation.",
+            "document an explicit approved deviation. Record that in the plan's "
+            "**Security Controls** table (Constitution principle I): one row per "
+            "entry point and per baseline control 1-9, with the native mechanism "
+            "from `.specify/memory/stack.md` (section \"Controles de seguridad "
+            "nativos\") and the test that proves the denied path. `PASS` is "
+            "invalid while a row lacks a test or an `N/A` reason.",
             "",
         ])
 
@@ -317,16 +335,26 @@ def render_language_policy_md(
         "- File and directory names",
         "- Code symbols, database columns, API endpoints where applicable",
         "- Moodle language string keys (e.g., `pluginname:submit`) — keys in English; "
-        "values in the product locale",
+        "the `lang/en` values in English and the product-locale values in that locale's file",
         "",
         "## Moodle Language Strings",
         "",
         "For Moodle stacks (`moodle3`, `moodle5-plugin`, `moodle5-portal`):",
         "",
-        "- Define new strings in `lang/en/` with English identifier keys.",
-        f"- Provide product-locale values in `lang/es/` (or the project's `{product_locale}` locale).",
+        "- Define new strings in `lang/en/` with English identifier keys **and English "
+        "values**, even when the product locale is Spanish. `lang/en` is the fallback "
+        "every site and CI run loads; Spanish text there is a bug.",
+        f"- Provide the product-locale values (Spanish) in `lang/es/` (or the project's `{product_locale}` locale).",
         "- List new or changed strings in the plan's **Language Strings & User-Facing Copy** "
         "section and in the spec's **User-Facing Copy** section.",
+        "",
+        "## Translation Files (all stacks)",
+        "",
+        "The same rule applies to every stack with translation files: the English file "
+        "(`lang/en/` in Moodle and Laravel, `Locale/eng/` in CakePHP 2, `en.json` in React "
+        "i18n) holds English values; product-locale values go in the product-locale file "
+        "(`lang/es/`, `Locale/spa/`, `es.json`). When the spec only requires the product "
+        "locale and the stack has no mandatory English file, plan only that locale.",
         "",
         "## Consumption",
         "",
@@ -346,6 +374,9 @@ def render_language_policy_md(
 MAS_STACKS: dict[str, MasStack] = {
     "cakephp2-mysql": MasStack(
         id="cakephp2-mysql",
+        semgrep_rules=("mas-security-cake.yml",),
+        semgrep_packs=("p/php", "p/owasp-top-ten"),
+        security_full_mode="report",
         display_name="CakePHP 2.x + MySQL",
         summary="Legacy CakePHP 2.x platform evolution backed by MySQL.",
         purpose=(
@@ -378,6 +409,10 @@ MAS_STACKS: dict[str, MasStack] = {
             "Authorize privileged actions with `AuthComponent` server-side; never rely on view-only checks.",
             "Hash credentials with `Security::hash($pwd, 'blowfish')` or migrate to `password_hash` / `password_verify` in a dedicated layer; never use md5/sha1 for passwords.",
             "Keep `Security.salt` and `Security.cipherSeed` out of version-controlled `app/Config/core.php`; rotate them after credential incidents.",
+            "Read `debug` from the environment with 0 as the default; production runs with `debug` 0.",
+            "Accept logout and every state-changing action only by POST (`$this->request->allowMethod('post')` or `$this->Security->requirePost()`), rendered with `$this->Form->postLink()`.",
+            "Throttle login per user and client IP with a `Cache` counter; past the limit, answer like a failed login.",
+            "Set session cookies with `session.cookie_secure` and `session.cookie_httponly` and `SameSite=Lax`; use `utf8mb4` in the schema and in `database.php`.",
             "Use ORM bindings or `$Model->find` parameter arrays; ban string-concatenated `$this->Model->query(...)` for user-controlled input.",
             "Validate and sanitize `$this->request->data` server-side; never echo request data without contextual escaping helpers.",
             "Use the `h()` helper every time user-influenced or stored dynamic text is output in views, elements, layouts, and emails (including inside HTML attributes and JSON-in-script); treat omission of `h()` as a defect unless the value is provably constant and non-HTML.",
@@ -449,6 +484,9 @@ MAS_STACKS: dict[str, MasStack] = {
     ),
     "moodle3": MasStack(
         id="moodle3",
+        semgrep_rules=("mas-security-moodle.yml",),
+        semgrep_packs=("p/php", "p/owasp-top-ten"),
+        security_full_mode="report",
         display_name="Moodle 3.x (Legacy Exception)",
         summary="Legacy Moodle 3.x maintenance on the documented exception track.",
         purpose=(
@@ -486,6 +524,9 @@ MAS_STACKS: dict[str, MasStack] = {
             "Isolate the instance (network segmentation, dedicated credentials, separate backups from production Moodle 5 estates).",
             "Restrict administrative access; enforce MFA at the identity provider or VPN layer when Moodle 3 lacks native MFA.",
             "Validate capabilities and contexts on every entrypoint (`require_login`, `require_capability`) for the Moodle 3 API surface in use.",
+            "Protect state-changing flows with `moodleform` or `require_sesskey()`; never change state on a GET without `sesskey`.",
+            "Do not force `$CFG->debug` or `$CFG->debugdisplay` from plugin code; production runs with `debugdisplay` off.",
+            "Login throttling is mandatory: enable core lockout (`lockoutthreshold`, `lockoutwindow`, `lockoutduration`) through the site `config.php` or admin settings the plan documents, expose it with a Check API check that fails when `lockoutthreshold` is 0, and prove it with a Behat or Playwright lockout test.",
             "Use Moodle database APIs with placeholders; never concatenate user input into SQL.",
             "Use `format_string` / `format_text` for output; never echo raw user input.",
             "Use the Files API and `pluginfile.php` for user content; declare Privacy API metadata where personal data is stored.",
@@ -562,6 +603,9 @@ MAS_STACKS: dict[str, MasStack] = {
     ),
     "moodle5-plugin": MasStack(
         id="moodle5-plugin",
+        semgrep_rules=("mas-security-moodle.yml",),
+        semgrep_packs=("p/php", "p/owasp-top-ten"),
+        security_full_mode="block",
         display_name="Moodle 5 Plugin",
         summary="Moodle plugin extension work inside Moodle 5.",
         purpose=(
@@ -598,6 +642,8 @@ MAS_STACKS: dict[str, MasStack] = {
             "For every upload surface (draft areas, file managers, custom forms), enforce allowed extensions and MIME type groups server-side (`file_extension`, `file_mimetype_in_typegroup`, or equivalent); reject `.php`, `.phtml`, `.phar`, `.htaccess`, path tricks, and double extensions. Never persist user binaries to a web-served directory outside Moodle's file storage model.",
             "Implement the Privacy API (provider, metadata, export, delete) for any plugin that stores or derives personal data.",
             "Use language strings (`get_string`) for user-visible text; keep credentials and identifiers out of debug output.",
+            "Do not force `$CFG->debug` or `$CFG->debugdisplay` from plugin code; production runs with `debugdisplay` off.",
+            "Login throttling is mandatory: enable core lockout (`lockoutthreshold`, `lockoutwindow`, `lockoutduration`) through the site `config.php` or admin settings the plan documents, expose it with a Check API check that fails when `lockoutthreshold` is 0, and prove it with a Behat or Playwright lockout test.",
             "Track Moodle compatibility via `version.php` and ship `db/upgrade.php` paths that preserve capabilities and privacy metadata across upgrades.",
         ),
         sensitive_data_surfaces=(
@@ -667,6 +713,9 @@ MAS_STACKS: dict[str, MasStack] = {
     ),
     "moodle5-portal": MasStack(
         id="moodle5-portal",
+        semgrep_rules=("mas-security-moodle.yml",),
+        semgrep_packs=("p/php", "p/owasp-top-ten"),
+        security_full_mode="block",
         display_name="Moodle 5 Portal",
         summary="Institution-facing Moodle 5 portal and cross-area operational workflows.",
         purpose=(
@@ -698,6 +747,10 @@ MAS_STACKS: dict[str, MasStack] = {
         ),
         security_controls=(
             "Apply institution-aware capability checks on every cross-area page; never assume a global admin context.",
+            "Use `format_string` / `format_text` with the proper context for output; never echo raw user input.",
+            "Do not force `$CFG->debug` or `$CFG->debugdisplay` from plugin code; production runs with `debugdisplay` off.",
+            "Call `require_login()` and `require_capability()` on every entrypoint and protect state changes with `moodleform` or `require_sesskey()`.",
+            "Login throttling is mandatory: enable core lockout (`lockoutthreshold`, `lockoutwindow`, `lockoutduration`) through the site `config.php` or admin settings the plan documents, expose it with a Check API check that fails when `lockoutthreshold` is 0, and prove it with a Behat or Playwright lockout test.",
             "Paginate large listings, reports, and exports server-side with explicit per-context permission checks before each batch.",
             "Emit audit events for cohort or enrollment changes, role assignments, and bulk actions through Moodle's event API.",
             "Enforce cohort or tenant isolation: reports, exports, and notifications must scope to the active institution context.",
@@ -774,6 +827,9 @@ MAS_STACKS: dict[str, MasStack] = {
     ),
     "laravel-inertia-react": MasStack(
         id="laravel-inertia-react",
+        semgrep_rules=("mas-security-laravel.yml",),
+        semgrep_packs=("p/php", "p/typescript", "p/react", "p/owasp-top-ten"),
+        security_full_mode="block",
         display_name="Laravel + Inertia + React",
         summary="Modern Laravel/Inertia/React portal or admin product delivery.",
         purpose=(
@@ -802,6 +858,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "authorization truth."
         ),
         security_controls=(
+            "Deny by default: `bootstrap/app.php` appends `auth` to the whole `web` group (`$middleware->web(append: [..., 'auth'])`). Each public route (login, register, password reset, signed links, landing) opts out with `->withoutMiddleware('auth')` and a same-line `// public: <reason>` comment, plus `guest` where it applies; the plan lists every public route.",
             "Authorize every controller action with Policies and Gates (`$this->authorize(...)` or `can:` middleware); never rely on React or Inertia alone.",
             "For mutating actions (`store`, `update`, and any other write that accepts a request body), type-hint a dedicated `FormRequest` subclass with explicit rules and authorization; do not use `Illuminate\\Http\\Request` in those methods. Read-only endpoints may use `Request` only when no validated body is consumed.",
             "Reject unvalidated array hydration from any request object into models or commands.",
@@ -809,6 +866,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "Hash credentials with bcrypt or argon2id via `Hash::make`; encrypt PII with `encrypted` or `encrypted:array` casts and rotate `APP_KEY` per policy.",
             "Apply `RateLimiter` or `throttle:` middleware to authentication, password reset, and sensitive write endpoints; log throttling events.",
             "Keep CSRF middleware enabled on all state-changing routes; forward the XSRF cookie or token for Inertia as documented.",
+            "Configure the session cookie with `secure` (from `SESSION_SECURE_COOKIE`, default true), `http_only` true, and `same_site` lax; regenerate the session on login and invalidate it on logout, which is a POST route.",
             "Emit security headers (CSP with nonce or hashes, HSTS, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) via middleware or reverse proxy; align Vite and Inertia HTML with the CSP nonce when used.",
             "Run `composer audit` and `npm audit --omit=dev` in CI; resolve high-severity advisories before release.",
             "Strip sensitive values from Inertia shared data in `HandleInertiaRequests`; expose only minimal session or user fields.",
@@ -827,6 +885,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "Rendering user HTML with `dangerouslySetInnerHTML` without server-side sanitization.",
             "Storing API tokens, signed URLs, or PII in Inertia shared props or client state that leaks in the page payload.",
             "Disabling CSRF middleware instead of wiring the token correctly.",
+            "Adding a route outside the global `auth` default, or opening one with `withoutMiddleware('auth')` without a written reason.",
             "Returning raw Eloquent models in Inertia responses, exposing hidden attributes or internal flags.",
             "Running `php artisan tinker`, `migrate:fresh`, or ad hoc `DB::statement` in production without an audit trail.",
             "Trusting the browser filename or `Content-Type` alone, storing uploads under `public/` with predictable URLs, or skipping MIME checks so `.php` or disguised executables can be uploaded or executed.",
@@ -880,6 +939,9 @@ MAS_STACKS: dict[str, MasStack] = {
     ),
     "nestjs-react": MasStack(
         id="nestjs-react",
+        semgrep_rules=("mas-security-nest.yml",),
+        semgrep_packs=("p/typescript", "p/react", "p/owasp-top-ten"),
+        security_full_mode="block",
         display_name="NestJS + React (API + SPA)",
         summary="Monorepo with NestJS API backend (Prisma, PostgreSQL) and React SPA frontend communicating over HTTP.",
         purpose=(
@@ -923,17 +985,17 @@ MAS_STACKS: dict[str, MasStack] = {
             "## API Security (`apps/api`)",
             "Apply a global `JwtAuthGuard` that denies by default; mark public routes explicitly with `@Public()` decorator.",
             "Guard order: global `JwtAuthGuard` (with `@Public()` opt-out) → `PermissionsGuard` (CASL `@Can()`). Authentication never grants permissions; roles/permissions always come from Role/Permission tables.",
-            "CSRF: signed double-submit pattern (`csrf-csrf`); validate `Origin` and `Sec-Fetch-Site` headers; use `__Host-` cookie prefix for session cookies.",
-            "MFA: TOTP required for admin roles (`auditoria`, `usuarios:*`, permission management); `speakeasy` or similar.",
+            "CSRF: signed double-submit pattern with `csrf-csrf` (REQUIRED stack component, not dead code under XIII; a hand-rolled CSRF guard does not replace it); validate `Origin` and `Sec-Fetch-Site` headers; use the `__Host-` cookie prefix for session cookies in production.",
+            "MFA for admin roles (`auditoria`, `usuarios:*`, permission management) is OPTIONAL: when a project enables it, use TOTP (`otplib` or similar) and test it; when it does not, the plan records MFA as not enabled.",
             "Throttler: `@nestjs/throttler` with shared storage (Postgres or optional Redis) across replicas; per-account lockout, not only IP-based.",
             "Client IP for audit and rate limits is `request.ip`. Set `trust proxy` only when `TRUST_PROXY` is `loopback` or a hop count; validate it and reject `true`. Do not read `X-Forwarded-For` directly. CSP is served by whoever serves `index.html` (CloudFront/nginx).",
             "Session timeouts: inactivity timeout via refresh token window; absolute timeout via refresh token family expiration.",
             "## Authentication (`AuthModule`)",
-            "Use official `@nestjs/passport` + `@nestjs/jwt` in a dedicated `AuthModule` (`apps/api/src/modules/auth/`), separate from `AuthzModule`.",
+            "Use official `@nestjs/passport` + `@nestjs/jwt` in a dedicated `AuthModule` (`apps/api/src/modules/auth/`), separate from `AuthzModule`. `@nestjs/passport` (with `JwtStrategy`) is a REQUIRED stack component: it is not dead code under XIII, and `JwtAuthGuard` extends `AuthGuard('jwt')`.",
             "### Local Login",
             "Email + password authentication; hash passwords with Argon2id (`argon2` package); apply `@nestjs/throttler` on `/auth/login` and `/auth/reset-password`.",
             "### JWT Token Strategy",
-            "Short-lived access token (~15 min) and rotating refresh token (~7-30 days, configurable), both in HttpOnly + Secure + SameSite=Lax cookies.",
+            "Short-lived access token (~15 min) and rotating refresh token (~7-30 days, configurable), both in HttpOnly + SameSite=Lax cookies. Cookies are `Secure` with the `__Host-` prefix in production (the refresh cookie is path-scoped to `/api/v1/auth`, so it uses `__Secure-`); only local HTTP development may turn `Secure` and the prefixes off (`COOKIE_SECURE=false`).",
             "Refresh tokens stored hashed in DB with family/generation tracking; reuse detection revokes the entire token family (prevents replay attacks).",
             "Logout invalidates refresh token family; admin can revoke all sessions for a user. Secrets and TTLs via Zod-validated env vars.",
             "NEVER store tokens in localStorage or sessionStorage; tokens are not accessible to JavaScript.",
@@ -961,6 +1023,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "Playwright E2E: local login/logout flow. IdP flows tested with a mock OIDC provider (e.g., `oidc-provider` in test), NOT real Google/Microsoft.",
             "## Authorization (Custom AuthzModule + CASL)",
             "Implement `AuthzModule` with custom `@Can('category:action')` decorator and `PermissionsGuard` wired directly to `@casl/ability` and `@casl/prisma`.",
+            "CASL is a REQUIRED stack component: `PermissionsGuard` decides every `@Can()` with the CASL ability (`createAppAbility`), never with an ad-hoc check such as `scopes.includes(...)`. It is not dead code under mas-core XIII, even before a feature adds per-resource rules.",
             "Do NOT use `@nestjs/authorization`—its class/method-based policies are incompatible with `category:action` string permissions.",
             "Apply the same `@Can()` decorator and `PermissionsGuard` to `@nestjs/mcp` tools; deny-by-default.",
             "## Permission Organization: Categories and Actions",
@@ -1137,7 +1200,8 @@ MAS_STACKS: dict[str, MasStack] = {
             "Apply `@nestjs/throttler` with appropriate limits on login, password reset, and sensitive write endpoints.",
             "Enable Helmet middleware for security headers; configure CORS with explicit `origin` allowlist matching frontend URLs—never use `origin: '*'` or `credentials: true` with wildcard.",
             "Validate uploads server-side: check real MIME type against allowlist, enforce size limits, reject executable extensions, store outside public directory, serve through authenticated endpoints.",
-            "Use a global exception filter that returns safe error responses in production; never expose stack traces, Prisma errors, or internal paths.",
+            "Use the global exception filter (`apps/api/src/modules/errors/all-exceptions.filter.ts`): every error leaves as `{ code, message, requestId }`, the full error is logged with that requestId, and stack traces, Prisma errors, or internal paths never reach the client.",
+            "Enable `helmet()` in `apps/api/src/main.ts` for security headers.",
             "### pnpm audit Gate",
             "Run `pnpm audit` in CI as a separate job (not in `pnpm verify`—audit requires network and can fail without code changes).",
             "Block on high and critical vulnerabilities in production dependencies; resolve before deployment.",
@@ -1265,7 +1329,8 @@ MAS_STACKS: dict[str, MasStack] = {
             "## Implementation Priorities (P0/P1/P2)",
             "Not all requirements are day-one blockers. Implement in phases:",
             "### P0 — Day One (MVP blockers)",
-            "  - Auth: `@nestjs/passport` + `@nestjs/jwt`, HttpOnly cookies, basic refresh rotation",
+            "  - Auth: `@nestjs/passport` + `@nestjs/jwt`, HttpOnly cookies (Secure + `__Host-` in production), basic refresh rotation",
+            "  - CSRF: `csrf-csrf` signed double-submit plus `Origin` / `Sec-Fetch-Site` checks",
             "  - AuthzModule + CASL: `@Can()` decorator, permission manifests, `accessibleBy()` for lists",
             "  - Soft delete: Prisma extension, `deletedAt` filter, `restaurar`/`eliminar_permanente` permissions",
             "  - Audit: `AuditModule` with append-only table, basic CUD + auth events",
@@ -1275,8 +1340,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "  - Structured logging: `nestjs-pino` with correlationId",
             "  - Env validation: Zod schema at startup",
             "### P1 — Second Iteration",
-            "  - CSRF: `csrf-csrf` signed double-submit pattern (can start with SameSite=Lax cookies for pilot)",
-            "  - MFA: TOTP for admin roles (`speakeasy` or similar)",
+            "  - MFA: optional TOTP for admin roles (`otplib` or similar), only when the project enables it",
             "  - Mail outbox: durable `EmailOutbox` table + `@nestjs/schedule` worker",
             "  - Audit partitions: monthly partitions, retention policy automation",
             "  - `openapi-diff` in CI: detect breaking changes vs. main",
@@ -1459,7 +1523,7 @@ MAS_STACKS: dict[str, MasStack] = {
         ),
         security_evidence=(
             "Plan lists guards and their registration scope: global `JwtAuthGuard` (`@Public()` opt-out) → `PermissionsGuard`.",
-            "Plan documents authentication flow: `@nestjs/passport` + `@nestjs/jwt`, short-lived access token (~15 min), rotating refresh token (hashed, family/reuse detection), HttpOnly + Secure + SameSite cookies, CSRF token generation/validation.",
+            "Plan documents authentication flow: `@nestjs/passport` + `@nestjs/jwt`, short-lived access token (~15 min), rotating refresh token (hashed, family/reuse detection), HttpOnly + SameSite cookies (Secure + `__Host-` in production), CSRF token generation/validation.",
             "If IdP enabled: plan documents OIDC strategy (`openid-client`, NOT `passport-azure-ad`), `UserIdentity` table, link by `provider + providerSubject`, JIT provisioning policy.",
             "Plan documents authorization strategy: custom `AuthzModule` with `@Can()` decorator and `PermissionsGuard` backed by CASL abilities, permission declarations per endpoint/tool.",
             "For each endpoint and MCP tool: plan lists required `category:action` permission, record-level conditions, and field-level restrictions.",
@@ -1783,7 +1847,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "Module boundary erosion and circular dependencies preventing independent evolution.",
         ),
         anti_patterns=(
-            "Do not store auth tokens in localStorage or sessionStorage; use HttpOnly + Secure + SameSite cookies only.",
+            "Do not store auth tokens in localStorage or sessionStorage; use HttpOnly + SameSite cookies (Secure + `__Host-` in production) only.",
             "Do not bypass Prisma with raw SQL unless documented as a deviation; when unavoidable, use `$queryRaw` tagged templates only.",
             "Do not create scripts that post-process generated or compiled code to fix imports (e.g., `fix-prisma-imports.ts`); fix the generator config (`importFileExtension = \"js\"`) or add `.js` extensions to source imports instead.",
             "Do not place authorization logic only in React; the API must enforce all access control.",
@@ -1987,7 +2051,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "RFC 9457 for errors; frontend maps `errors` array to form fields via `setError()`.",
             "## Architecture",
             "Feature modules (not layers); repository pattern; events for cross-module; avoid circular deps.",
-            "Constructor injection; singleton scope for MCP; global exception filter returning RFC 9457.",
+            "Constructor injection; singleton scope for MCP; global exception filter returning `{ code, message, requestId }`.",
             "## Database",
             "Prisma transactions for consistency; `prisma migrate` only (no `db push`); indexed columns.",
             "## Soft Delete",
@@ -2012,7 +2076,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "Confirm monorepo: `apps/api` (NestJS), `apps/web` (React/Vite), `packages/contracts` (shared Zod).",
             "## Authentication",
             "Confirm `AuthModule` with `@nestjs/passport` + `@nestjs/jwt`; guard order: global `JwtAuthGuard` (`@Public()` opt-out) → `PermissionsGuard`.",
-            "Confirm short-lived access token (~15 min) + rotating refresh token (hashed in DB, family/reuse detection) in HttpOnly + Secure + SameSite cookies.",
+            "Confirm short-lived access token (~15 min) + rotating refresh token (hashed in DB, family/reuse detection) in HttpOnly + SameSite cookies (Secure + `__Host-` in production).",
             "Confirm throttler on `/auth/login` and `/auth/reset-password`; Argon2id for password hashing; generic login errors (i18n).",
             "Confirm MCP/machine clients use `Authorization: Bearer` validated by same `JwtStrategy`; same CASL rules apply.",
             "If IdP enabled: confirm generic OIDC strategy (`openid-client`), NOT `passport-azure-ad`; `UserIdentity` table links by `provider + providerSubject`, never email alone.",
@@ -2087,7 +2151,7 @@ MAS_STACKS: dict[str, MasStack] = {
             "  - Event handlers: use proper React event types (`React.ChangeEvent<HTMLInputElement>`)",
             "  - Generic callbacks: use generics or `unknown` with type guards",
             "## Mandatory Auth Phase (tasks.md MUST include this when AuthModule is absent)",
-            "If the repository has no `AuthModule`, `/speckit.tasks` adds a blocking auth phase before user stories: login, HttpOnly + Secure + SameSite cookies, CSRF, rotating refresh tokens with reuse detection, roles, and a user seed. `/speckit.analyze` marks the absence of that phase CRITICAL.",
+            "If the repository has no `AuthModule`, `/speckit.tasks` adds a blocking auth phase before user stories: login, HttpOnly + SameSite cookies (Secure + `__Host-` in production), CSRF, rotating refresh tokens with reuse detection, roles, and a user seed. `/speckit.analyze` marks the absence of that phase CRITICAL.",
             "## pnpm verify tasks (required)",
             "`tasks.md` MUST include tasks for `openapi:generate`, `api-client:generate`, and `scripts/check-casl.ts`, and `pnpm verify` MUST run all three. The CASL check walks the TypeScript AST (not regex) and MUST run on the latest TypeScript 5.x stable (the `typescript@5` dist-tag, 5.9.3). TypeScript 7's package root does not export `createSourceFile`; do not point this script at TypeScript 7. `@Tool({ name, scopes })` reads `scopes` from that options object and still accepts a second argument object. A `@Tool` without `scopes` fails when the handler has `@Can`. Every HTTP handler has `@Can`, `@Public`, or `@Authenticated`. `@Public()` is for routes with no session (login, refresh, health). `@Authenticated()` is a valid access token and no CASL permission (logout, me, and session-only feature reads). `@Can('category:action')` is for permission-gated feature routes. MCP tools still require `@Can` and scopes that include that permission; `@Authenticated` does not satisfy a tool. Undeclared permissions fail, and manifest actions other than `reserved: true` are used. Negative fixtures for an HTTP handler missing all three, an MCP tool without `@Can`, misaligned MCP scopes, a tool without scopes, and an unused action must fail the check.",
             "## nestjs-zod RFC 9457 filter",
@@ -2305,8 +2369,8 @@ def _apply_hygiene_profiles() -> None:
             "size_excludes": _COMMON_EXCLUDES,
             "data_paths": ("webroot/files/", "app/tmp/", "tmp/"),
             "hygiene_tools": (
-                "phpcs --standard=CakePHP on touched lines, with a phpcs baseline.",
-                "PHPMD and jscpd on the diff are informational.",
+                "phpcs (.specify/templates/phpcs.xml: CakePHP 2 conventions plus the compatible PSR-12 rules) blocks findings on added lines (check-static.sh).",
+                "PHPMD (stack ruleset) and jscpd must run on the diff; their findings are informational.",
                 "Semgrep mas-cake-auth and mas-user-id-permission block.",
             ),
             "hygiene_legacy": True,
@@ -2314,14 +2378,15 @@ def _apply_hygiene_profiles() -> None:
             "clean_code_mode": "info",
             "clean_langs": ("php",),
             "entrypoint_kind": "cake",
+            "static_gates": ("phpcs",),
         },
         "moodle3": {
             "test_globs": ("*Test.php", "*/tests/*", "*_test.php"),
-            "size_excludes": _COMMON_EXCLUDES + _MOODLE3_CORE,
+            "size_excludes": _COMMON_EXCLUDES + ("moodle-core/",) + _MOODLE3_CORE,
             "data_paths": ("moodledata/",),
             "hygiene_tools": (
-                "phpcs --standard=moodle on touched lines only.",
-                "PHPMD and jscpd on the diff are informational.",
+                "phpcs (.specify/templates/phpcs.xml: moodle-extra from moodle-cs plus MAS additions) blocks findings on added lines (check-static.sh).",
+                "PHPMD (stack ruleset) and jscpd must run on the diff; their findings are informational.",
                 "New entry PHP calls require_login() or declares mas-hygiene: public.",
             ),
             "hygiene_legacy": True,
@@ -2329,58 +2394,86 @@ def _apply_hygiene_profiles() -> None:
             "clean_code_mode": "info",
             "clean_langs": ("php",),
             "entrypoint_kind": "moodle",
+            "static_gates": ("phpcs",),
         },
         "moodle5-plugin": {
-            "test_globs": ("*Test.php", "*/tests/*"),
-            "size_excludes": _COMMON_EXCLUDES,
+            # The repo is the plugin: tests/ sits at the root, so "*/tests/*" alone misses it.
+            "test_globs": ("*Test.php", "tests/*", "*/tests/*", "*_test.php"),
+            "size_excludes": _COMMON_EXCLUDES + ("moodle-core/",),
             "data_paths": ("moodledata/",),
             "hygiene_tools": (
-                "moodle-plugin-ci on the plugin, with a phpcs baseline for inherited warnings.",
+                "phpcs (.specify/templates/phpcs.xml: moodle-extra from moodle-cs, the standard moodle-plugin-ci runs, plus MAS additions) blocks findings on added lines (check-static.sh).",
                 "thirdpartylibs.xml is required when third-party libraries are vendored.",
-                "PHPMD and jscpd block new findings against .specify/clean-baseline.txt.",
+                "PHPMD (stack ruleset) and jscpd must run and block new findings against .specify/clean-baseline.txt.",
             ),
             "hygiene_legacy": False,
             "hygiene_harness": True,
             "clean_code_mode": "block",
             "clean_langs": ("php",),
             "entrypoint_kind": "moodle",
+            "static_gates": ("phpcs",),
         },
         "moodle5-portal": {
-            "test_globs": ("*Test.php", "*/tests/*"),
-            "size_excludes": _COMMON_EXCLUDES + _MOODLE5_CORE,
+            "test_globs": ("*Test.php", "*/tests/*", "*_test.php"),
+            "size_excludes": _COMMON_EXCLUDES + ("moodle-core/",) + _MOODLE5_CORE,
             "data_paths": ("moodledata/",),
             "hygiene_tools": (
-                "moodle-plugin-ci on touched own plugins.",
+                "phpcs (.specify/templates/phpcs.xml: moodle-extra from moodle-cs plus MAS additions) blocks findings on added lines of own plugins (check-static.sh).",
                 "A core upgrade is its own pull request, with no functional edits.",
-                "PHPMD and jscpd block new findings against the baseline.",
+                "PHPMD (stack ruleset) and jscpd must run and block new findings against the baseline.",
             ),
             "hygiene_legacy": False,
             "hygiene_harness": True,
             "clean_code_mode": "block",
             "clean_langs": ("php",),
             "entrypoint_kind": "moodle",
+            "static_gates": ("phpcs",),
         },
         "laravel-inertia-react": {
             "test_globs": ("tests/*", "*.test.ts", "*.test.tsx", "*.spec.ts"),
-            "size_excludes": _COMMON_EXCLUDES + ("public/build/",),
+            # resources/js/components/ui/ is shadcn-generated code, not written by the team. The Laravel starter's
+            # auth/settings pages and its auth tests are also scaffolding that ships with the starter kit (B17).
+            "size_excludes": _COMMON_EXCLUDES + (
+                "public/build/",
+                "resources/js/components/ui/",
+                "resources/js/pages/auth/",
+                "resources/js/pages/settings/",
+                "tests/Feature/Auth/",
+            ),
             "data_paths": ("storage/app/",),
             "hygiene_tools": (
-                "Larastan with phpstan-baseline.neon. Pint and ESLint on touched files.",
-                "Pest or PHPUnit plus Vitest. Diff coverage target is 80 percent.",
-                "PHPMD on PHP and ESLint sonarjs plus jscpd on the front block new findings.",
+                "Larastan (PHPStan level 6, phpstan.neon.dist) blocks; phpstan-baseline.neon lists only inherited code and may only shrink (check-static.sh).",
+                "tsc --noEmit on tsconfig.json blocks (check-static.sh). Pint and ESLint on touched files.",
+                "Pest or PHPUnit plus Vitest. No gate measures diff coverage on this stack; untested code is caught by check-tests-in-diff (more than 300 production lines without tests blocks).",
+                "PHPMD (stack ruleset) on PHP, ESLint sonarjs (TypeScript parser) on the front, and jscpd must run and block new findings.",
             ),
             "hygiene_legacy": False,
             "hygiene_harness": True,
             "clean_code_mode": "block",
             "clean_langs": ("php", "js"),
             "entrypoint_kind": "none",
+            "static_gates": ("larastan", "tsc"),
+            "tsc_projects": ("tsconfig.json",),
         },
         "nestjs-react": {
             "test_globs": ("*.spec.ts", "*.test.ts", "*.e2e.ts"),
-            "size_excludes": _COMMON_EXCLUDES + ("openapi.json", "api-snapshots/", "src/generated"),
+            # scripts/, eslint/ and the root lint/dependency-cruiser configs are kit tooling: the stack's
+            # ESLint already ignores them, so the size and clean-code gates (jscpd) do not count them either.
+            "size_excludes": _COMMON_EXCLUDES
+            + (
+                "openapi.json",
+                "api-snapshots/",
+                "src/generated",
+                "scripts/",
+                "eslint/",
+                "eslint.config.js",
+                ".dependency-cruiser.cjs",
+                ".dependency-cruiser.fixtures.cjs",
+            ),
             "data_paths": ("uploads/",),
             "hygiene_tools": (
                 "Existing nest gates stay in force: diff coverage, gitleaks, Semgrep, jscpd.",
+                "check-clean-diff always runs ESLint (eslint.clean.config.mjs = the project's eslint.config.js) on changed api and web files.",
                 "CODEOWNERS covers auth, throttle, casl, and uploads.",
                 "Pull request titles do not use the Merge exemption.",
             ),
@@ -2391,6 +2484,10 @@ def _apply_hygiene_profiles() -> None:
             "clean_code_mode": "block",
             "clean_langs": ("ts",),
             "entrypoint_kind": "none",
+            "clean_prerequisites": (
+                "apps/api/src/generated/prisma => node scripts/ensure-prisma-client.mjs",
+                "packages/contracts/dist/index.d.ts => pnpm --filter @demo/contracts build",
+            ),
         },
     }
     for stack_id, fields in profiles.items():
@@ -2406,6 +2503,44 @@ def yaml_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
+# Paths the security gate never scans: kit copies, dependencies, and build output.
+SECURITY_EXCLUDES = (
+    ".specify", "node_modules", "vendor", "moodle-core", "storage",
+    "bootstrap/cache", "public/build", "dist", "coverage", "*.min.js",
+)
+
+
+# Shared starter files per stack (check-shared-files, warning only). Feature code
+# lives in its own module; these change only for wiring. Plain route/module
+# registration files (routes/web.php, app.module.ts, feature-routes.ts) are left
+# out on purpose: every feature touches them.
+_MOODLE_SHARED_GLOBS = ("config.php", "public/config.php", "theme/*", "*/theme/*")
+SHARED_GLOBS: dict[str, tuple[str, ...]] = {
+    "cakephp2-mysql": (
+        "app/Config/core.php", "app/Config/bootstrap.php", "app/Config/database.php*",
+        "app/Controller/AppController.php", "app/Model/AppModel.php",
+        "app/View/Layouts/*", "app/View/Pages/*", "app/webroot/*",
+    ),
+    "laravel-inertia-react": (
+        "app/Http/Controllers/Auth/*", "app/Http/Middleware/*", "bootstrap/app.php", "config/*",
+        "resources/js/pages/auth/*", "resources/js/pages/settings/*", "resources/js/layouts/*",
+        "resources/js/components/ui/*", "resources/js/pages/welcome.tsx",
+        "vite.config.ts", "tsconfig.json", "package.json", "composer.json",
+    ),
+    "nestjs-react": (
+        "apps/api/src/modules/auth/*", "apps/api/src/main.ts", "apps/api/src/http.ts", "apps/api/src/config/*",
+        "apps/web/src/shell/*", "apps/web/src/shared/*", "packages/*", "scripts/*", "eslint/*",
+        "eslint.config.js", "tsconfig*.json", "package.json", "apps/*/package.json", "pnpm-workspace.yaml",
+    ),
+    "moodle3": _MOODLE_SHARED_GLOBS,
+    "moodle5-plugin": _MOODLE_SHARED_GLOBS,
+    "moodle5-portal": _MOODLE_SHARED_GLOBS,
+}
+
+
+# The PR size check only warns (own_code_warn); there is no line-based block.
+# A file from an older kit may still carry own_code_block: it is kept as an
+# unknown key and nothing reads it.
 _HYGIENE_SCALARS = (
     "legacy",
     "harness",
@@ -2414,8 +2549,8 @@ _HYGIENE_SCALARS = (
     "clean_code_mode",
     "entrypoint_kind",
     "own_code_warn",
-    "own_code_block",
     "test_line_threshold",
+    "security_full_mode",
 )
 _HYGIENE_LISTS = (
     "integration_refs",
@@ -2423,8 +2558,16 @@ _HYGIENE_LISTS = (
     "size_excludes",
     "data_paths",
     "clean_langs",
+    "clean_prerequisites",
+    "static_gates",
+    "tsc_projects",
     "debug_leftovers_exclude",
+    "semgrep_packs",
+    "security_excludes",
+    "shared_globs",
 )
+# Lists written only when they have values (an empty one is left out).
+_HYGIENE_OPTIONAL_LISTS = ("clean_prerequisites", "tsc_projects")
 
 
 def _hygiene_defaults(stack: MasStack) -> dict[str, object]:
@@ -2437,14 +2580,20 @@ def _hygiene_defaults(stack: MasStack) -> dict[str, object]:
         "clean_code_mode": stack.clean_code_mode,
         "entrypoint_kind": stack.entrypoint_kind,
         "own_code_warn": 800,
-        "own_code_block": 1500,
         "test_line_threshold": 300,
         "integration_refs": list(stack.integration_refs),
         "test_globs": list(stack.test_globs),
         "size_excludes": list(stack.size_excludes),
         "data_paths": list(stack.data_paths),
         "clean_langs": list(stack.clean_langs),
+        "clean_prerequisites": list(stack.clean_prerequisites),
+        "static_gates": list(stack.static_gates),
+        "tsc_projects": list(stack.tsc_projects),
         "debug_leftovers_exclude": [],
+        "security_full_mode": stack.security_full_mode,
+        "semgrep_packs": list(stack.semgrep_packs),
+        "security_excludes": list(SECURITY_EXCLUDES),
+        "shared_globs": list(SHARED_GLOBS.get(stack.id, ())),
     }
 
 
@@ -2456,6 +2605,8 @@ def _render_hygiene_mapping(data: dict[str, object], extras: dict[str, object] |
         values = data.get(key) or []
         if not isinstance(values, list):
             values = [values]
+        if not values and key in _HYGIENE_OPTIONAL_LISTS:
+            return []
         body = [f"{key}:"]
         if not values:
             return [f"{key}: []"]
@@ -2471,14 +2622,20 @@ def _render_hygiene_mapping(data: dict[str, object], extras: dict[str, object] |
         f"clean_code_mode: {data['clean_code_mode']}",
         f"entrypoint_kind: {data['entrypoint_kind']}",
         f"own_code_warn: {data['own_code_warn']}",
-        f"own_code_block: {data['own_code_block']}",
         f"test_line_threshold: {data['test_line_threshold']}",
         *lines("integration_refs"),
         *lines("test_globs"),
         *lines("size_excludes"),
         *lines("data_paths"),
         *lines("clean_langs"),
+        *lines("clean_prerequisites"),
+        *lines("static_gates"),
+        *lines("tsc_projects"),
         *lines("debug_leftovers_exclude"),
+        f"security_full_mode: {data['security_full_mode']}",
+        *lines("semgrep_packs"),
+        *lines("security_excludes"),
+        *lines("shared_globs"),
     ]
     if extras:
         import yaml
@@ -2637,11 +2794,14 @@ def _install_ci_minutes_rule(project_path: Path) -> None:
 def install_hygiene_assets(
     project_path: Path,
     stack: MasStack,
+    report: object | None = None,
     *,
     previous_stack: str | None = None,
 ) -> None:
     """Copy PR, CI, hook, and Semgrep assets and write stack hygiene.yml."""
     core = project_path / ".specify" / "presets" / "mas-core"
+    kit_security = project_path / ".specify" / "templates" / "ci" / "security.yml"
+    previous_security = kit_security.read_bytes() if kit_security.is_file() else None
     from .file_helper import FileHelper
     from .integrations._file_changes import write_text
     from .shared_infra import _write_shared_bytes
@@ -2666,7 +2826,7 @@ def install_hygiene_assets(
         (core / "templates" / "githooks" / "pre-commit", project_path / ".specify" / "templates" / "githooks" / "pre-commit", True),
         (core / "templates" / "gitignore-base", project_path / ".specify" / "templates" / "gitignore-base", False),
         (core / "templates" / "gitleaks.toml", project_path / ".specify" / "templates" / "gitleaks.toml", False),
-        (core / "templates" / "phpmd.xml", project_path / ".specify" / "templates" / "phpmd.xml", False),
+        (_stack_phpmd_ruleset(files, project_path, core, stack), project_path / ".specify" / "templates" / "phpmd.xml", False),
         (core / "templates" / "jscpd.json", project_path / ".specify" / "templates" / "jscpd.json", False),
     ))
     from .integrations._file_changes import directory_created, make_directories
@@ -2681,9 +2841,35 @@ def install_hygiene_assets(
             content.encode("utf-8"),
             mode=0o755 if executable else 0o644,
         )
+    if "phpcs" in stack.static_gates:
+        ruleset = project_path / ".specify" / "presets" / stack.stack_preset_id / "templates" / "phpcs.xml"
+        make_directories(project_path / ".specify" / "templates")
+        _write_shared_bytes(
+            project_path,
+            project_path / ".specify" / "templates" / "phpcs.xml",
+            files.read_text(ruleset).encode("utf-8"),
+            mode=0o644,
+        )
+    if "larastan" in stack.static_gates:
+        # Project-owned: written only when missing, never overwritten.
+        for name in ("phpstan.neon.dist", "phpstan-baseline.neon"):
+            if not (project_path / name).exists():
+                source = project_path / ".specify" / "presets" / stack.stack_preset_id / "templates" / name
+                _write_shared_bytes(project_path, project_path / name, files.read_text(source).encode("utf-8"), mode=0o644)
     if integration != "none":
         _install_codeowners(files, project_path, core, stack)
-    if "js" in stack.clean_langs:
+    if "php" in stack.clean_langs and integration != "none":
+        # PHP stacks get the PR hygiene job in CI: it installs phpmd, jscpd and,
+        # for the Laravel front, ESLint with the TypeScript parser.
+        workflow = project_path / ".github" / "workflows" / "pr-hygiene.yml"
+        make_directories(workflow.parent)
+        _write_shared_bytes(
+            project_path,
+            workflow,
+            files.read_text(core / "templates" / "ci" / "pr-hygiene.yml").encode("utf-8"),
+            mode=0o644,
+        )
+    if {"js", "ts"} & set(stack.clean_langs):
         eslint_src = (
             project_path
             / ".specify"
@@ -2702,11 +2888,21 @@ def install_hygiene_assets(
     semgrep_src = core / "semgrep"
     semgrep_dst = project_path / ".specify" / "semgrep"
     make_directories(semgrep_dst)
+    selected = {"mas-hygiene.yml", *stack.semgrep_rules}
     for rule in files.iterdir(semgrep_src):
         if rule.suffix != ".yml":
             continue
+        stale = semgrep_dst / rule.name
+        if rule.name not in selected:
+            # Another stack's rules (older kits copied them all) are kit-owned: drop them.
+            if stale.is_file():
+                stale.unlink()
+            continue
         payload = files.read_text(rule)
         _write_shared_bytes(project_path, semgrep_dst / rule.name, payload.encode("utf-8"), mode=0o644)
+    if integration != "none" and stack.id != "nestjs-react":
+        # nestjs-react ships its own security.yml in the reference skeleton.
+        _install_security_workflow(files, project_path, core, previous_security, report)
     hygiene_path = project_path / ".specify" / "hygiene.yml"
     try:
         existing_hygiene = files.read_text(hygiene_path)
@@ -2720,6 +2916,7 @@ def install_hygiene_assets(
             previous_stack=previous_stack,
         ),
     )
+    _install_components_registry(project_path, stack)
     _install_pr_agent_rule(project_path, integration, files)
     if stack.id == "nestjs-react" and integration == "cursor-agent":
         _install_ci_minutes_rule(project_path)
@@ -2735,6 +2932,47 @@ def install_hygiene_assets(
     elif marker not in current:
         sep = "" if current.endswith("\n") or current == "" else "\n"
         write_text(gitignore, f"{current}{sep}{block}")
+
+
+def _install_components_registry(project_path: Path, stack: MasStack) -> None:
+    """Write `.specify/components.json` from the components.yml registries (kit-owned, regenerated)."""
+    from .integrations._file_changes import write_text
+    from .mas_components import INSTALLED_JSON, load_for_project, render_components_json
+
+    registry = load_for_project(project_path, stack.id)
+    if registry is not None:
+        write_text(project_path / INSTALLED_JSON, render_components_json(registry))
+
+
+def _install_security_workflow(
+    files: object, project_path: Path, core: Path, previous: bytes | None, report: object | None
+) -> None:
+    """Install .github/workflows/security.yml when missing; refresh it only when unmodified."""
+    from .integrations._file_changes import make_directories
+    from .kit_refresh import refresh_root_file
+    from .shared_infra import _write_shared_bytes
+
+    rel = ".github/workflows/security.yml"
+    payload = files.read_text(core / "templates" / "ci" / "security.yml").encode("utf-8")  # type: ignore[attr-defined]
+    dest = project_path / rel
+    if dest.exists() or dest.is_symlink():
+        refresh_root_file(
+            project_path, rel, payload, previous, report,  # type: ignore[arg-type]
+            source_hint=".specify/templates/ci/security.yml",
+        )
+        return
+    make_directories(dest.parent)
+    _write_shared_bytes(project_path, dest, payload, mode=0o644)
+
+
+def _stack_phpmd_ruleset(files: object, project_path: Path, core: Path, stack: MasStack) -> Path:
+    """The stack's tuned PHPMD ruleset when it ships one, else the mas-core default."""
+    stack_rules = project_path / ".specify" / "presets" / stack.stack_preset_id / "templates" / "phpmd.xml"
+    try:
+        files.read_text(stack_rules)  # type: ignore[attr-defined]
+    except FileNotFoundError:
+        return core / "templates" / "phpmd.xml"
+    return stack_rules
 
 
 def _install_codeowners(files: object, project_path: Path, core: Path, stack: MasStack) -> None:
@@ -2847,13 +3085,65 @@ def apply_mas_git_commit_style(project_path: Path) -> None:
         write_text(config, updated)
 
 
+def _stack_preset_conventions(project_root: Path, stack: MasStack) -> str:
+    """Return the convention sections of the stack preset's marker template.
+
+    The constitution points to sections such as "Testing automático" in
+    ``.specify/memory/stack.md``. Those sections live in
+    ``mas-stack-<id>/templates/mas-stack-<id>.md``. Prefer the copy installed in
+    the project, fall back to the bundled preset, and keep only the ``## ``
+    sections (the title and maintainer intro are not agent context).
+    """
+    name = f"{stack.stack_preset_id}.md"
+    candidates = [
+        project_root / ".specify" / "presets" / stack.stack_preset_id / "templates" / name,
+    ]
+    from ._assets import _locate_bundled_preset
+
+    bundled = _locate_bundled_preset(stack.stack_preset_id)
+    if bundled is not None:
+        candidates.append(bundled / "templates" / name)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith("## "):
+                return "\n".join(lines[index:]).rstrip() + "\n"
+        return ""
+    return ""
+
+
+def render_stack_memory_md(project_root: Path, stack: MasStack) -> str:
+    """Render ``stack.md``: catalog metadata plus the preset's stack conventions."""
+    from .mas_components import load_for_project, render_stack_section
+
+    content = stack.render_stack_md()
+    conventions = _stack_preset_conventions(project_root, stack)
+    if conventions:
+        content = "\n".join([
+            content.rstrip("\n"),
+            "",
+            "# Stack Conventions",
+            "",
+            f"Copied from the `{stack.stack_preset_id}` preset by `specify init`. "
+            "The constitution refers to these sections by name.",
+            "",
+            conventions,
+        ])
+    registry = load_for_project(project_root, stack.id)
+    if registry is None:
+        return content
+    return "\n".join([content.rstrip("\n"), "", render_stack_section(registry)])
+
+
 def write_stack_memory_files(project_root: Path, stack: MasStack) -> None:
     """Write MAS stack memory files for agent-readable project context."""
     memory_dir = project_root / ".specify" / "memory"
     memory_dir.mkdir(parents=True, exist_ok=True)
     product_locale = stack.default_product_locale or DEFAULT_PRODUCT_LOCALE
     files = {
-        "stack.md": stack.render_stack_md(),
+        "stack.md": render_stack_memory_md(project_root, stack),
         "security-guidelines.md": stack.render_security_guidelines_md(),
         "stack-context.md": stack.render_stack_context_md(),
         "language-policy.md": render_language_policy_md(product_locale=product_locale),

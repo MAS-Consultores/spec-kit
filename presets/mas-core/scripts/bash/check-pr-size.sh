@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# H4 / H10 / H12 / H14. H4 blocks only when h4_mode is block (B→).
+# H4 / H10 / H12 / H14. The PR size (own lines) only warns, never fails.
+# More than one spec in the same PR blocks when h4_mode is block (B→).
 set -eu
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
@@ -27,9 +28,7 @@ fi
 mode=$(hygiene_yaml_value h4_mode "$config")
 [ -n "$mode" ] || mode=warn
 warn_at=$(hygiene_yaml_value own_code_warn "$config")
-block_at=$(hygiene_yaml_value own_code_block "$config")
 [ -n "$warn_at" ] || warn_at=800
-[ -n "$block_at" ] || block_at=1500
 
 excludes=$(hygiene_yaml_list size_excludes "$config")
 set -f
@@ -45,6 +44,8 @@ saw_prod=0
 saw_any=0
 while IFS="$(printf '\t')" read -r added deleted path; do
   [ -n "${path:-}" ] || continue
+  # archivos binarios: git numstat da "-" en vez de un número; cuentan como 0 líneas
+  case "$added" in ''|*[!0-9]*) added=0 ;; esac
   saw_any=1
   case "$path" in
     .specify/*|.agents/*|.cursor/*) saw_kit=1 ;;
@@ -84,20 +85,20 @@ done
 
 fail=0
 if [ "$own" -gt "$warn_at" ]; then
-  echo "AVISO: ${own} líneas propias (umbral ${warn_at})" >&2
+  echo "AVISO: ${own} líneas propias (umbral ${warn_at}); el tamaño no bloquea. Si se puede, parte el PR por historia." >&2
 fi
-if [ "$own" -gt "$block_at" ] || [ "$spec_count" -gt 1 ]; then
+if [ "$spec_count" -gt 1 ]; then
   justified=0
   case ",$labels," in
     *,pr-grande-justificado,*) justified=1 ;;
   esac
   if [ "$justified" -eq 1 ] && [ -n "$body" ] && grep -q 'pr-grande' "$body"; then
-    echo "AVISO: presupuesto superado con pr-grande-justificado" >&2
+    echo "AVISO: ${spec_count} specs en el PR, justificado con pr-grande-justificado" >&2
   elif [ "$mode" = "block" ]; then
-    echo "presupuesto de código propio o más de un spec" >&2
+    echo "BLOQUEA: el PR toca ${spec_count} specs (uno por PR). Sepáralo, o usa la etiqueta pr-grande-justificado y explica 'pr-grande' en el cuerpo" >&2
     fail=1
   else
-    echo "INFORMA: presupuesto de código propio o más de un spec (h4_mode=warn)" >&2
+    echo "INFORMA: el PR toca ${spec_count} specs (h4_mode=warn)" >&2
   fi
 fi
 

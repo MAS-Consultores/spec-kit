@@ -1,5 +1,9 @@
-name: Security hygiene
+name: Security
 
+# Constitution principle I: Semgrep SAST (stack rules in .specify/semgrep plus
+# the registry packs listed in .specify/hygiene.yml) and gitleaks. Both steps run
+# check-security.sh, the same script you run locally (.specify/scripts/bash, or
+# the mas-core preset copy in --script ps projects).
 permissions:
   contents: read
 
@@ -11,6 +15,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   push:
+  workflow_dispatch:
 
 jobs:
   security:
@@ -25,7 +30,30 @@ jobs:
         if: github.event_name == 'pull_request'
         run: git fetch origin "${GITHUB_BASE_REF}"
 
-      - name: Semgrep on the diff
+      - name: Kit scripts (bash copy, or the preset copy in --script ps projects)
+        # specify init --script ps installs only .specify/scripts/powershell; the
+        # bash scripts always ship in .specify/presets/mas-core/scripts/bash.
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=.specify/scripts/bash
+          if [ ! -f "${dir}/check-security.sh" ]; then
+            dir=.specify/presets/mas-core/scripts/bash
+          fi
+          echo "MAS_SCRIPTS=${dir}" >> "${GITHUB_ENV}"
+
+      - name: Install semgrep and gitleaks
+        id: sec_install
+        shell: bash
+        run: |
+          set -euo pipefail
+          pipx install semgrep==1.186.0
+          mkdir -p "${RUNNER_TEMP}/gitleaks"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" | tar -xz -C "${RUNNER_TEMP}/gitleaks"
+          echo "${RUNNER_TEMP}/gitleaks" >> "${GITHUB_PATH}"
+
+      - name: Security gate on the change (blocking)
+        id: sec_gate
         env:
           PUSH_BEFORE: ${{ github.event.before }}
         shell: bash
@@ -33,44 +61,60 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             if [ -z "${PUSH_BEFORE}" ] || [ "${PUSH_BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-              echo "push sin commit anterior; semgrep no compara historial" >&2
+              echo "push sin commit anterior en ${GITHUB_SHA}; lo cubre el escaneo completo" >&2
               exit 0
             fi
             base="${PUSH_BEFORE}"
-          else
+          elif [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
+          else
+            exit 0
           fi
           if [ -z "${base}" ]; then
             echo "no se pudo calcular merge-base" >&2
             exit 1
           fi
-          pipx install semgrep==1.186.0
-          # ERROR blocks (CRITICAL/HIGH). WARNING (MEDIUM) is not passed to --error.
-          semgrep scan \
-            --config p/php \
-            --config p/owasp-top-ten \
-            --config .specify/semgrep \
-            --baseline-commit "${base}" \
-            --severity ERROR \
-            --error \
-            --metrics=off
+          # Semgrep --baseline-commit and gitleaks --log-opts="${base}..HEAD".
+          bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Escaneo del cambio (bloquea el PR)" "Corrige los hallazgos." -- bash "${MAS_SCRIPTS}/check-security.sh" --base "${base}"
 
-      - name: gitleaks
-        env:
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.event.after }}
+      - name: Full security scan (security_full_mode in .specify/hygiene.yml)
+        id: sec_full
+        # Inherited code never blocks: on a pull request, findings in files the PR does
+        # not touch are HEREDADO, and .specify/security-baseline.txt (written with
+        # check-security.sh --write-baseline) lists inherited pairs. The diff scan above
+        # still blocks every new finding.
         shell: bash
         run: |
           set -euo pipefail
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" | tar -xz -C /tmp
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            if [ -z "${PUSH_BEFORE}" ] || [ "${PUSH_BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-              range="${GITHUB_SHA}"
-            else
-              range="${PUSH_BEFORE}..${GITHUB_SHA}"
-            fi
-          else
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}")"
-            range="${base}..HEAD"
+            git diff --diff-filter=d --name-only "${base}..HEAD" > "${RUNNER_TEMP}/changed.txt"
+            bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Escaneo completo del repositorio" "Corrige el hallazgo." -- bash "${MAS_SCRIPTS}/check-security.sh" --changed "${RUNNER_TEMP}/changed.txt"
+          else
+            bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Escaneo completo del repositorio" "Corrige el hallazgo." -- bash "${MAS_SCRIPTS}/check-security.sh"
           fi
-          /tmp/gitleaks detect --redact --exit-code 1 --config .specify/templates/gitleaks.toml --log-opts="${range}"
+
+      - name: Mandatory components (.specify/components.json)
+        id: sec_components
+        # Registry: .specify/presets/*/components.yml. Mode block/report comes from it;
+        # an accepted gap goes in .specify/components-debt.yml as "<id>: <reason>".
+        shell: bash
+        run: bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Componentes obligatorios del stack" "Instala el componente que falta." -- bash "${MAS_SCRIPTS}/check-components.sh"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🔒 Security: análisis de seguridad" \
+            --que "Busca vulnerabilidades en el código con Semgrep (reglas del stack) y secretos filtrados con gitleaks, primero sobre lo que cambia tu PR y luego en todo el repositorio, y comprueba que estén los componentes de seguridad obligatorios del stack." \
+            --porque "Un secreto publicado o una inyección SQL que llega a producción cuesta mucho más que frenarla aquí. Los hallazgos heredados no bloquean tu PR: solo lo que tú introduces." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de semgrep y gitleaks::${{ steps.sec_install.outcome }}::Es un problema de red o de versiones al instalar las herramientas: vuelve a lanzar el job y, si persiste, revisa el log del paso." \
+            --paso "Escaneo del cambio (bloquea el PR)::${{ steps.sec_gate.outcome }}::Corrige los hallazgos de Semgrep o el secreto que gitleaks encontró en tus líneas; si un secreto ya se subió, rótalo además de borrarlo." \
+            --paso "Escaneo completo del repositorio::${{ steps.sec_full.outcome }}::Corrige el hallazgo indicado; los hallazgos heredados de archivos que tu PR no toca no bloquean." \
+            --paso "Componentes obligatorios del stack::${{ steps.sec_components.outcome }}::Instala el componente que falta o, si es una deuda aceptada, regístrala en .specify/components-debt.yml con su motivo."
+          exit 0

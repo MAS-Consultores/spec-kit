@@ -151,7 +151,9 @@ def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
     assert "check-mutation.mjs --run" in mutation["run"]
     assert mutation["if"] == "steps.mutable.outputs.run == 'true'"
     script = (REFERENCE / "scripts" / "check-mutation.mjs").read_text(encoding="utf-8")
-    assert "break: plan.threshold" in script
+    # The threshold does not drop: Stryker's own break is off and the script gates
+    # killed / (killed + survived + timeout) against the same plan.threshold.
+    assert "break: null" in script and "if (score < plan.threshold)" in script
     assert "incremental: true" in script or "incremental," in script
 
     repo = tmp_path / "repo"

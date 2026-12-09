@@ -38,9 +38,9 @@ env:
   DB_NAME: cakephp_test
   DB_USER: root
   DB_PASS: root
-  DB_CHARSET: utf8
-  DB_COLLATION: utf8_general_ci
-  DB_ENCODING: utf8
+  DB_CHARSET: utf8mb4
+  DB_COLLATION: utf8mb4_unicode_ci
+  DB_ENCODING: utf8mb4
   PORTAL_BASE_URL: http://127.0.0.1:8000
   PORTAL_LOGIN_PATH: /users/login
   PORTAL_TEST_USER: pw_user
@@ -52,9 +52,22 @@ jobs:
     name: Unitarios
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests unitarios (CakePHP 2)" \
+            --que "Ejecuta la suite unitaria de CakePHP (AllUnit) con PHPUnit, sin base de datos real." \
+            --porque "Es la red de seguridad más barata: si un unitario falla, la lógica de negocio cambió o se rompió."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: mbstring, intl, gd
@@ -124,9 +137,22 @@ jobs:
           --health-retries=10
           @@MYSQL_EXTRA_OPTIONS@@
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 Tests de integración (CakePHP 2)" \
+            --que "Ejecuta la suite AllTests de CakePHP contra una base MySQL real con el esquema del proyecto." \
+            --porque "Comprueba que modelos, controladores y base de datos funcionan juntos."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: pdo_mysql, mysqli, mbstring, intl, gd, mcrypt
@@ -171,7 +197,7 @@ jobs:
             --log reports/test-output.txt \
             --extra "AllTests con fixtures sobre @@MYSQL_IMAGE@@."
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cakephp2-integracion-logs
@@ -185,7 +211,7 @@ jobs:
     outputs:
       playwright: ${{ steps.gate.outputs.playwright }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: gate
         run: |
           chmod +x .github/scripts/*.sh 2>/dev/null || true
@@ -199,6 +225,20 @@ jobs:
             fi
           fi
           cat "$GITHUB_OUTPUT"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚦 ¿Hay pruebas de navegador?" \
+            --que "Mira si el proyecto trae specs de Playwright en e2e/ o tests/e2e/; si no hay, el job de navegador se omite." \
+            --porque "Evita gastar minutos de CI levantando un navegador cuando el proyecto todavía no tiene pruebas e2e." \
+            --paso "Detección de pruebas de navegador::${{ steps.gate.outcome }}::Abre el log del paso: el script has-e2e.sh falló."
+          exit 0
 
   # ---------------------------------------------------------------------------
   e2e:
@@ -221,16 +261,29 @@ jobs:
           --health-retries=10
           @@MYSQL_EXTRA_OPTIONS@@
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - name: Qué es este job
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" intro \
+            --titulo "🧪 End to end con Playwright (CakePHP 2)" \
+            --que "Levanta la app con su base de datos y ejecuta los specs de Playwright en un navegador real." \
+            --porque "Es lo más parecido a un usuario real: valida los flujos completos de la interfaz."
+          exit 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: pdo_mysql, mysqli, mbstring, intl, gd, mcrypt
           tools: composer:2.2
           coverage: none
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: ${{ hashFiles('e2e/package-lock.json') != '' && 'npm' || '' }}
@@ -283,7 +336,7 @@ jobs:
             --junit e2e/test-results/junit.xml \
             --extra "Playwright (Node ${NODE_VERSION}) sobre php -S (WEBROOT), sin screenshots, video ni trace. Preferí PlaywrightSeedShell para usuarios."
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cakephp2-e2e-playwright

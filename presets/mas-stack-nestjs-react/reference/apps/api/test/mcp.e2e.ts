@@ -17,6 +17,7 @@ describe("mcp", () => {
   let app: Awaited<ReturnType<typeof NestFactory.create>>;
   beforeAll(async () => {
     process.env["JWT_ACCESS_SECRET"] ??= "test-access-secret-test-access";
+    process.env["CSRF_SECRET"] ??= "test-csrf-secret-test-csrf-secret";
     process.env["LOGIN_THROTTLE_LIMIT"] = "1000";
     process.env["MCP_ENABLED"] = "true";
     const loaded = await import("../src/app.module.js");

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Suite UNITARIA aislada del proyecto (no arranca Moodle, no toca la BD).
-  Solo incluye tests/unit. tests/integration se ejecuta con el PHPUnit de Moodle (job integración).
+  Solo incluye tests/unit. Lo que necesita Moodle (BD, capabilities, eventos) va en Behat o Playwright.
 
   Ejecutar en local desde la raíz del repo:
     vendor/bin/phpunit -c tests/phpunit.xml

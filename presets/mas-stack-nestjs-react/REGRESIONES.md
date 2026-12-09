@@ -220,7 +220,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D16-04 | un service llama a `Date.now()`, `new Date()` sin argumento, `Math.random()` o `new HttpClient()` | `hidden-deps.service.ts` (`mas/no-hidden-service-deps`, mensaje `Clock`). En `off` no emite. El esqueleto inyecta `SystemClock` y `SystemIdGenerator`. `modules/platform` es el único lugar que llama a `Date.now()` |
 | D16-05 | una línea nueva trae un warning de adopción y el árbol viejo no | `scripts/check-diff-quality.mjs --self-test`: el warning en la línea agregada falla; el mismo warning fuera del diff pasa; otra regla no entra |
 | D16-06 | el trinquete deja subir un warning, un hallazgo de knip o un clon | `check-quality-baseline.mjs --self-test` falla si el conteo sube y pasa si queda igual o baja. `pnpm lint` compara `quality-baseline.json`. Los clones de jscpd que tocan un archivo sin seguimiento no cuentan: `check-gen-fitness` genera dos dominios iguales antes de `git add` y no debe subir el trinquete |
-| D16-07 | el diff cubre menos del 80 % de líneas o ramas nuevas. Con el umbral en 0 el mismo lcov pasa | `scripts/check-diff-coverage.mjs --self-test` |
+| D16-07 | el diff cubre menos del 75 % de líneas o ramas nuevas (sin contar arranque, config ni contratos). Con el umbral en 0 el mismo lcov pasa | `scripts/check-diff-coverage.mjs --self-test` |
 | D16-08 | un componente con 3 o más condicionales no tiene `*.test.tsx` | `check-component-tests.mjs --self-test`: umbral 99 (apagado) acepta el panel; umbral 3 lo rechaza; el directorio `covered` pasa |
 | D16-09 | un secreto de ejemplo no se detecta, o se detecta con la regla apagada | `check-gitleaks-fixture.mjs` (mensaje `generic-api-key`). El job de CI corre gitleaks 8.24.3 sobre el esqueleto con `.gitleaks.toml` |
 | D16-10 | `/speckit.converge` no existía y el loop no estaba escrito para el agente que corrige bugs | el preset registra `commands/speckit.converge.md` y `docs/quality-loop.md`. El skill cita la licencia MIT en `NOTICE` |
@@ -244,7 +244,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
-| D18-01 | la mutación corría el árbol entero o no tenía umbral | `scripts/check-mutation.mjs --self-test`: un archivo fuera de nómina, permisos y auth no entra; `auth.service.ts` sí; sin `threshold` el gate sale distinto de 0 |
+| D18-01 | la mutación corría el árbol entero o no tenía umbral | `scripts/check-mutation.mjs --self-test`: un archivo fuera de nómina, permisos y auth no entra; `auth.service.ts` sí; sin `threshold` el gate sale distinto de 0; `quality-gates.json` del esqueleto solo nombra módulos que existen (`auth`) |
 | D18-02 | un `index.ts` nuevo o tocado cambiaba exports sin snapshot ni motivo | `scripts/check-public-api.mjs --self-test`: sin snapshot es error; con diff y sin `JUSTIFICATION.md` es error; con el motivo pasa. Lo que no está en el diff solo avisa |
 | D18-03 | un archivo nuevo pasaba de 300 líneas, o faltaba el tope del bundle | `scripts/check-size-budget.mjs --self-test`: lo viejo avisa; lo nuevo en el diff es error. `.size-limit.json` nombra `web initial` |
 | D18-04 | la respuesta traía un campo que el contrato no nombra | `scripts/check-api-contract.mjs --self-test`: el campo extra es error; un campo viejo ausente avisa |
@@ -294,7 +294,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D23-04 | el ajuste de cuerpo no debía cambiar Conventional Commits | el mismo archivo: `check-commit-msg.sh` sigue aceptando `Merge 001-x` y `conventional-commits.yml` no usa `--title`. Un título `Update` solo informa |
 | D23-05 | la lista genérica (`fix`, `cambios`, `update`) bloqueaba o no avisaba | el mismo archivo: `feat: update` y `feat(api): Update` salen 0 con `INFORMA`. `fix: add login form` sale 0 sin aviso. `Update` sigue distinto de 0 porque no es Conventional Commits |
 | D23-06 | `.DS_Store`, logs y certificados se podían agregar | el mismo archivo: `check-junk-files` sale 1; un fixture `.pem` no |
-| D23-07 | el presupuesto de líneas contaba vendor y no distinguía aviso de bloqueo | el mismo archivo: `vendor/` no suma; h4_mode warn no bloquea 1600 líneas; h4_mode block sí, salvo `pr-grande-justificado` |
+| D23-07 | el presupuesto de líneas contaba vendor y no distinguía aviso de bloqueo | el mismo archivo: `vendor/` no suma; 1600 líneas propias imprimen `AVISO` y salen 0 en h4_mode warn y block (el tamaño nunca bloquea, J18); un segundo spec sí bloquea, salvo `pr-grande-justificado` (`test_d23_07b_second_spec_still_blocks`) |
 | D23-08 | más de 300 líneas sin tests no se medían | el mismo archivo: harness sale 1; legacy sale 0 con `INFORMA` |
 | D23-09 | un feature podía ir directo a master | el mismo archivo: `feature` hacia `master` sale 1; `testing` y `hotfix/login` salen 0 |
 | D23-10 | `dd(` y `console.log` en líneas nuevas no se veían | el mismo archivo: el diff con debug sale 1 |
@@ -312,7 +312,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D23-22 | el CODEOWNERS de nestjs-react se pisaba | el mismo archivo: tras init, `.github/CODEOWNERS` conserva `modules/auth/`, throttle, casl y uploads, y suma las rutas comunes. El del reference sigue igual |
 | D23-23 | los comentarios de la plantilla contaban como contenido | el mismo archivo: la plantilla sin rellenar con `--evidence` sale 1 por **Cómo se validó** y **Riesgos/rollback** |
 | D23-24 | `@author` activaba la evidencia de auth | el mismo archivo: `check-pr-evidence.sh` no imprime `evidence` ante `@author` y sí ante `src/auth/login.php`. El workflow ya no usa `grep auth\|` |
-| D23-25 | 1.500 líneas no bloqueaban | el mismo archivo: los seis `hygiene.yml` traen `h4_mode: block`, la constitución dice que 1 500 líneas cambiadas bloquean, y 1.600 líneas propias salen 1 aunque vendor sume más |
+| D23-25 | el tamaño del PR por líneas bloqueaba (antes: 1.500 no bloqueaban) | el mismo archivo (`test_d23_25_size_never_blocks`): los seis `hygiene.yml` no traen `own_code_block`, la constitución dice que el tamaño solo avisa sobre 800 líneas, y 1.600 líneas propias salen 0 con `AVISO` |
 | D23-26 | `hygiene.yml` no era YAML | el mismo archivo: `yaml.safe_load` lee los seis archivos y los globs van entre comillas |
 | D23-27 | gitleaks leía todo el historial | el mismo archivo: `security.yml` pasa `--log-opts` con `base..HEAD` y, en push, `PUSH_BEFORE..PUSH_AFTER` |
 | D23-10 | el test aceptaba el exit 127 | el mismo archivo: `check-debug-leftovers` sale exactamente 1 y el mensaje contiene `MAS-DEBUG` y `dd(` |
@@ -399,6 +399,23 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-14 | si `verify` fallaba, `integration` quedaba verde porque los shards estaban skipped | el mismo archivo: el agregador solo acepta shards skipped en un borrador o en un diff de docs con `verify` en verde |
 | D28-15 | `unit` ejecutaba `node_modules` de Node 26.13.1 sin fijar esa versión | el mismo archivo: el job `unit` usa `actions/setup-node` con `.nvmrc` |
 | D28-16 | los shards de cobertura subían el mismo `lcov.info` y uno pisaba al otro | el mismo archivo: cada shard publica `lcov-${{ matrix.shard }}` y el agregador concatena todos los `lcov.info` |
+
+## Mejoras J18 (benchmark de kits)
+
+| ID | Qué se rompió | Dónde se prueba |
+| --- | --- | --- |
+| J18-01 | el tamaño del PR por líneas bloqueaba; ahora solo avisa sobre 800 | `tests/test_mas_hygiene.py` (`test_d23_07_size_budget`, `test_d23_25_size_never_blocks`) |
+| J18-02 | Moodle corría PHPUnit del core y Behat guardaba capturas de fallos | `tests/test_mas_testing_kit.py`: `test_moodle_kit_runs_no_core_phpunit`, `test_moodle_behat_saves_no_screenshots`, `test_checker_flags_behat_failure_dumps` |
+| J18-03 | un `install.xml` cambiado sin paso en `db/upgrade.php` no se veía (K12) | `tests/test_mas_upgrade_and_shared_files.py` (`check-moodle-upgrade`, sh y ps1) |
+| J18-04 | Cake con `csrfCheck`/`validatePost` en `false`, `Security` descargado o `unlockedActions` pasaba el gate (K2) | `tests/test_mas_security_gate.py::test_d29_17_cake_rules_catch_csrf_turned_off` y `tests/fixtures/semgrep/cake_csrf_*.php` |
+| J18-05 | el escaneo completo bloqueaba por código heredado que el PR no toca (K4, K5) | `test_d29_16_full_scan_never_blocks_on_inherited_code` (`--changed`, `.specify/security-baseline.txt`) y `test_d29_18_moodle_rules_exclude_classes_when_the_plugin_is_the_repo_root` |
+| J18-06 | `tsc` bloqueaba por errores del starter en archivos fuera del cambio (K3); phpcs 4 con exit 3 se leía como "no midió" (K10) | `tests/test_mas_static_gates.py`: `test_d31_05b_*`, `test_d31_02b_*` |
+| J18-07 | un `@Public()` nuevo no aparecía en ningún gate (K1) | `test_d29_19_nest_public_endpoint_is_listed_as_a_warning` (WARNING, no bloquea) |
+| J18-08 | el esqueleto no traía el job e2e con Postgres limpio, API real y Playwright que pide la constitución; `e2e-critical` solo juntaba `e2e/critical/` (B5) | `tests/test_mas_nestjs_j18.py`: `.github/workflows/e2e.yml` (`e2e-full`) y `playwright.critical.config.ts` con `testDir: "./e2e"` y `grep: /@critical/` |
+| J18-12 | `test:e2e` del API listaba solo `api.e2e.ts` y `throttle.e2e.ts`, así que el e2e de una feature no corría (B6) | `tests/test_mas_nestjs_j18.py::test_j18_api_e2e_collects_feature_specs`: `vitest run --config vitest.e2e.ts --exclude test/mcp.e2e.ts` (el include es `test/**/*.e2e.ts`; MCP tiene su script) |
+| J18-09 | `upgrade-on-data.mjs` listaba la carpeta de migraciones y no su contenido, así que la base no recibía migraciones (B3) | `tests/test_mas_nestjs_j18.py::test_j18_upgrade_on_data_lists_base_migrations` |
+| J18-10 | el health check de Cake exigía 2xx en `/` y con `debug` 0 el home da 404 (K11) | `tests/test_mas_testing_kit.py::test_cake_serve_app_accepts_a_404_home` |
+| J18-11 | nada avisaba cuando un PR tocaba archivos compartidos del starter | `tests/test_mas_upgrade_and_shared_files.py` (`check-shared-files`, solo aviso) |
 
 ## Versiones probadas
 

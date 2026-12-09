@@ -18,7 +18,7 @@ que `src/specify_cli/mas_testing.py` reemplaza por stack.
 
 | Stack | Kit | Capas | Base de datos |
 |-------|-----|-------|---------------|
-| `moodle5-portal` | `moodle/` | unitarios → PHPUnit + Behat (`moodle-plugin-ci`) → Playwright | MySQL 8.4 |
+| `moodle5-portal` | `moodle/` | unitarios (PHPUnit aislado) → Behat y Playwright, sin PHPUnit del core | MySQL 8.4 |
 | `moodle5-plugin` | `moodle/` | igual; repo de un solo plugin (`MOODLE_LAYOUT=plugin`) | MySQL 8.4 |
 | `moodle3` | `moodle/` | igual, con `MOODLE_311_STABLE` y PHP 7.4 | MySQL 8.0 |
 | `laravel-inertia-react` | `laravel/` | PHPUnit `Unit` → `Feature` → Vitest → Playwright | MySQL 8.4 |

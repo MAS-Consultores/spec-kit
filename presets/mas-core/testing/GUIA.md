@@ -40,10 +40,10 @@ El objetivo es el mismo en los tres stacks:
 | Capa | Qué prueba | Qué necesita | Cuándo corre |
 |------|------------|--------------|--------------|
 | Unitarios | Lógica aislada, sin base real ni navegador | PHP (y, en Laravel, Node solo si hay frontend o Vitest) | Siempre |
-| Integración | La aplicación contra una base de datos | PHP + MySQL (o el motor que defina el stack) | Siempre, en pull request y en las ramas configuradas |
+| Integración | La aplicación contra una base de datos | PHP + MySQL (o el motor que defina el stack) | Siempre en Laravel y CakePHP. **Moodle no tiene esta capa**: el kit no corre el PHPUnit del core; lo que necesita Moodle va en Behat o Playwright |
 | End to end | Un navegador contra la app levantada | Node, Playwright y, en Moodle, también Behat si hay features | Solo si el repositorio trae specs o features |
 
-El end to end espera a que unitarios e integración hayan pasado. Si no hay specs, ese job se salta y el pipeline puede quedar verde con las otras dos capas.
+El end to end espera a que las capas anteriores hayan pasado (en Moodle, solo unitarios). Si no hay specs, ese job se salta y el pipeline puede quedar verde con las otras capas.
 
 ### 2.2 Dónde vive cada pieza
 
@@ -149,9 +149,9 @@ El workflow detecta solo el layout:
 | Cómo es el repositorio | Qué hace CI |
 |------------------------|-------------|
 | Ya es un Moodle (`public/lib/setup.php`, o `lib/setup.php` en 3.x/4.x) | No clona el core. Los plugins ya están en su sitio |
-| Es un plugin único (`version.php` con `$plugin->component`) | Integración y Behat con `moodle-plugin-ci` (`plugin-ci-install.sh`, todo en `$RUNNER_TEMP` fuera del checkout); Playwright clona el core y copia el plugin a la carpeta de su tipo. Con Moodle 5.3 (PHPUnit 12) cada clase de test se llama igual que su archivo: usa `namespace local_x;` y `final class foo_test` |
+| Es un plugin único (`version.php` con `$plugin->component`) | Unitarios con `tests/phpunit.xml` de la raíz (aislado). Behat con `moodle-plugin-ci` (`plugin-ci-install.sh` con `--no-init`, todo en `$RUNNER_TEMP` fuera del checkout, sin `behat_faildump_path`); Playwright clona el core y copia el plugin a la carpeta de su tipo. Con Moodle 5.3 (PHPUnit 12) cada clase de test se llama igual que su archivo: usa `namespace local_x;` y `final class foo_test` |
 | Solo trae `public/local/*` o una app propia | Clona `MOODLE_BRANCH` en `moodle-core` y copia ahí plugins y app |
-| Es un único plugin, sin `public/local` | Usa `moodle-plugin-ci` |
+| Es un único plugin, sin `public/local` | Usa `moodle-plugin-ci` solo para Behat |
 
 Variables que suelen cambiar en `env`:
 
@@ -244,7 +244,7 @@ Si el end to end necesita tablas antes del seed, en el job `e2e` de `tests.yml` 
 
 CI instala PHP, base y navegador solo. En la máquina hacen falta las herramientas de la capa que se quiera correr. No hace falta levantar las tres para probar un cambio chico: unitarios alcanza para lógica pura.
 
-### 6.1 Unitarios e integración
+### 6.1 Unitarios e integración (en Moodle, solo unitarios)
 
 **Moodle — unitarios** (sin core ni base):
 
@@ -255,18 +255,7 @@ vendor/bin/phpunit -c public/local/<plugin>/tests/phpunit.xml
 
 Si el repositorio no tiene `composer.json`, PHPUnit se instala aparte (`composer global require "phpunit/phpunit:$PHPUNIT_CONSTRAINT"`: `^12` en Moodle 5.3, que pide PHP 8.3 o superior; `^9.6` en Moodle 3).
 
-**Moodle — integración** (un Moodle instalado, con `config.php`):
-
-```bash
-php public/admin/tool/phpunit/cli/init.php
-vendor/bin/phpunit -c phpunit.xml --test-suffix=_test.php public/local/<plugin>/tests
-PHPUNIT_CONFIG=phpunit.xml MOODLE_DIR=. php .github/scripts/register-integration-suite.php
-vendor/bin/phpunit -c phpunit.integration.xml
-```
-
-En `config.php` tienen que existir `$CFG->phpunit_dataroot` (carpeta aparte) y `$CFG->phpunit_prefix` (por ejemplo `t_`). Esas tablas viven en la misma base, con otro prefijo: no pisan las `mdl_`. Aun así, ese `config.php` no se apunta a producción.
-
-`tests/integration` no es un componente. Sin `register-integration-suite.php`, PHPUnit 11 y 12 responden `No tests executed`.
+**Moodle — sin integración**: el kit no corre el PHPUnit del core (`admin/tool/phpunit/cli/init.php`). Lo que necesita `$DB`, capabilities o eventos se prueba en Behat (sección 6.3) o Playwright.
 
 **Laravel:**
 
@@ -363,15 +352,15 @@ El archivo es `.github/workflows/tests.yml`. Corre en pull request, en push a la
 
 Orden:
 
-1. **Unitarios** y **integración** corren en paralelo.
+1. **Unitarios** y **integración** corren en paralelo (Moodle: solo unitarios).
 2. Un job corto mira si hay features (Moodle) o specs de Playwright.
-3. **End to end** corre solo si ese job encontró algo, y solo si las dos capas anteriores pasaron.
+3. **End to end** corre solo si ese job encontró algo, y solo si las capas anteriores pasaron.
 
 En Moodle hay dos jobs de browser: Behat (`e2e`) y Playwright (`e2e_playwright`). En Laravel y CakePHP hay uno solo, Playwright (`e2e`).
 
 Cada job con base levanta MySQL como service, crea una base vacía y no reutiliza datos de nadie. Moodle además instala el sitio con `install_database.php`. Laravel corre `php artisan migrate`. CakePHP escribe `database.php` y, si se descomentó, crea el schema.
 
-Al terminar, el job sube artefactos: `reports/`, y en Playwright también `test-results/`, `playwright-report/` y el log del servidor. Sirven cuando el resumen no alcanza para ver el fallo.
+Al terminar, el job sube artefactos: `reports/`, y en Playwright también `test-results/junit.xml`, `playwright-report/` y el log del servidor. Ningún job guarda capturas ni video: Playwright tiene `screenshot`, `video` y `trace` en `'off'`, y Behat corre sin `$CFG->behat_faildump_path` ni `--dump`. Sirven cuando el resumen no alcanza para ver el fallo.
 
 ### 7.1 Qué mirar en el primer push
 
@@ -379,7 +368,7 @@ En la pestaña del workflow, el Step Summary de cada job debería mostrar el blo
 
 Comprobar:
 
-- Unitarios e integración aparecen siempre.
+- Unitarios e integración aparecen siempre (en Moodle, unitarios).
 - End to end aparece solo si se copió `e2e/` (y, en Moodle, Behat solo si hay `*.feature`).
 - Ningún resumen dice que no se ejecutó ningún test.
 - Un fallo de prueba deja el job rojo y lista el caso. Un fallo de arranque (base, `config.php`, bootstrap) también deja el job rojo, aunque no haya casos en el JUnit.
@@ -426,9 +415,8 @@ Estos aparecen en más de un stack.
 | Qué se ve | Qué hacer |
 |-----------|-----------|
 | `install_database.php` pide MySQL 8.4 | La imagen del service tiene que ser `mysql:8.4` en Moodle 5.x, o bajar `MOODLE_BRANCH` si el core es anterior |
-| La init de PHPUnit aborta por locale | Falta `en_AU.UTF-8`. En CI el workflow lo genera. En local, revisar `locale -a` |
-| PHPUnit: `No tests executed` en un plugin | El archivo no termina en `_test.php` o falta `--test-suffix=_test.php` |
-| `tests/integration` corre cero casos | Usar `register-integration-suite.php` y `phpunit -c phpunit.integration.xml` |
+| La init de Behat aborta por locale | Falta `en_AU.UTF-8`. En CI el workflow lo genera. En local, revisar `locale -a` |
+| PHPUnit: `No tests executed` en un plugin | El archivo no termina en `_test.php` o el `phpunit.xml` aislado no lista la carpeta |
 | Behat no ve `tests/behat` | Esas features tienen que vivir en un componente. CI las monta solo; en local hay que hacer lo mismo o moverlas a un plugin |
 | El login de Playwright se va al IdP | `auth.spec.ts` ya entra por `/login/index.php?saml=off`. Si no alcanza, generar la sesión a mano con `storage:save` |
 | Playwright: `strict mode violation` | El texto está repetido en la página. Acotar el locator a un contenedor |
@@ -463,6 +451,6 @@ Estos aparecen en más de un stack.
 - [ ] Ajustar ramas, PHP y, si aplica, login y usuario de end to end.
 - [ ] Completar `.gitignore` (`reports/`, salidas de Playwright y, en Moodle, `moodle-core/`).
 - [ ] Correr en local la capa que se haya tocado.
-- [ ] Primer push: Step Summary de unitarios e integración, sin la frase de cero tests.
+- [ ] Primer push: Step Summary de unitarios e integración (Moodle: unitarios), sin la frase de cero tests.
 - [ ] Si hay browser: el job de end to end corre y el resumen cuenta casos. Si no hay specs, ese job figura como saltado y el resto puede quedar verde.
 - [ ] Cuando haya tests reales, borrar los `example_*` (y `local/ejemplo` en Moodle).
