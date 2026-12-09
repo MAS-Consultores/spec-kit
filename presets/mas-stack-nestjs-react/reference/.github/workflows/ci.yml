@@ -10,14 +10,10 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [testing, main]
-  schedule:
-    - cron: "30 6 * * *"
+    branches: [testing, master, main]
 
 jobs:
   prepare:
-    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
@@ -36,10 +32,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
-            echo "mode=code" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
           if [ -z "${base}" ]; then
             echo "mode=code" >> "$GITHUB_OUTPUT"
@@ -231,7 +223,7 @@ jobs:
           [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
           bash "${s}" report \
             --titulo "🧪 CI · unit (shard ${{ matrix.shard }}): tests unitarios" \
-            --que "Corre los tests unitarios de la API y de la web repartidos en dos shards: la suite completa en push y en la noche, y solo los tests afectados por el diff en un PR." \
+            --que "Corre los tests unitarios de la API y de la web repartidos en dos shards: los tests afectados por el diff del PR, o la suite completa si el cambio toca algo que el plan no sabe acotar." \
             --porque "Son la red de seguridad más barata: si un unitario falla, la lógica cambió o se rompió, y se sabe en pocos minutos." \
             --paso "~Bajar el install compartido::${{ steps.download.outcome }}::El job prepare no publicó ci-workspace; revisa ese job." \
             --paso "Suite completa (pnpm verify)::${{ steps.full.outcome }}::Abre el log para ver el test que falla y reprodúcelo con pnpm verify en local." \
@@ -240,7 +232,7 @@ jobs:
 
   verify:
     needs: [prepare, unit]
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule')
+    if: always()
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ needs.prepare.outputs.mode }}
@@ -543,35 +535,4 @@ jobs:
             --porque "Una migración que funciona en una base vacía puede romper con datos reales; aquí se prueba antes del merge." \
             --paso "~Creación de la base de upgrade::${{ steps.db.outcome }}::Es un problema del servicio Postgres del job: vuelve a lanzarlo." \
             --paso "Migraciones nuevas sobre datos de la base::${{ steps.upgrade.outcome }}::Abre el log de scripts/upgrade-on-data.mjs: muestra la migración que falló y el error de Postgres."
-          exit 0
-
-  post-merge:
-    needs: [verify]
-    if: always() && (github.event_name == 'push' || github.event_name == 'schedule')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Script del resumen
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: |
-            .specify/scripts/bash/ci-summary.sh
-            .specify/presets/mas-core/scripts/bash/ci-summary.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Suite completa en push y en la noche
-        id: full
-        run: test "${{ needs.verify.result }}" = "success"
-
-      - name: Resumen del check
-        if: always()
-        shell: bash
-        run: |
-          set +e
-          s=.specify/scripts/bash/ci-summary.sh
-          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
-          bash "${s}" report \
-            --titulo "🌙 CI · post-merge: suite completa en push y en la noche" \
-            --que "Después del merge y cada noche corre la suite completa (no solo los tests afectados) y este job refleja su resultado." \
-            --porque "Atrapa lo que el plan de tests afectados pudo dejar fuera en un PR, antes de que llegue a producción." \
-            --paso "Resultado de la suite completa::${{ steps.full.outcome }}::Abre el job verify o unit de este run para ver el test que falla."
           exit 0

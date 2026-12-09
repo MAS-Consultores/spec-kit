@@ -10,17 +10,12 @@
 #   integracion → tests/Feature + MySQL + migrate (+ build Vite)
 #   e2e         → Playwright contra `php artisan serve` si hay e2e/ o tests/e2e/
 #
-# Ajusta el bloque `env` y las ramas de `on.push`.
+# Ajusta el bloque `env`. Corre solo en pull request a testing, master y main (y a mano).
 name: Tests Laravel
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - master
-      - develop
-      - testing
+    branches: [testing, master, main]
   workflow_dispatch:
 
 permissions:

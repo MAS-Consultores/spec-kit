@@ -10,8 +10,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+    branches: [testing, master, main]
   workflow_dispatch:
 
 jobs:
@@ -83,7 +82,7 @@ jobs:
         # .specify/hygiene.yml; ERROR findings fail. Same script runs locally.
         # PR: diff gate on the change, then the full scan, where findings in
         # files the PR does not touch are HEREDADO (inherited code never blocks a
-        # PR). Push to main and manual runs: full scan (security_full_mode: block),
+        # PR). Manual runs (workflow_dispatch): full scan (security_full_mode: block),
         # minus the pairs in .specify/security-baseline.txt (--write-baseline).
         env:
           BASE_REF: ${{ github.base_ref }}

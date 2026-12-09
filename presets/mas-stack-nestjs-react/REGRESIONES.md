@@ -250,7 +250,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D18-04 | la respuesta traía un campo que el contrato no nombra | `scripts/check-api-contract.mjs --self-test`: el campo extra es error; un campo viejo ausente avisa |
 | D18-05 | el CI no corría audit ni Semgrep | `.github/workflows/security.yml` contiene `pnpm audit` y `semgrep` |
 | D18-06 | la misma regla quedaba activa en ESLint y en oxlint, o al apagarla bajaba el trinquete | `scripts/check-oxlint-split.mjs --self-test` imprime `counts-equal`. El plugin va al final. El trinquete y el diff definen `HARNESS_ESLINT_FULL`. Un `oxlint-disable` solo es `hueco` |
-| D18-07 | verify no dejaba rastro del gate | `scripts/harness-telemetry.mjs --self-test` escribe una línea JSON sin secretos. El workflow de reference sube el artefacto `harness-telemetry` |
+| D18-07 | verify no dejaba rastro del gate | `scripts/harness-telemetry.mjs --self-test` escribe una línea JSON sin secretos. El artefacto `harness-telemetry` lo sube el smoke del kit (`.github/workflows/nestjs-react-smoke.yml`), no el esqueleto |
 | D18-08 | una feature no tenía ningún E2E `@critical` | `scripts/check-critical-e2e.mjs --self-test`. El job `e2e-critical` es bloqueante. La protección de ramas la configura Manuel |
 | D18-09 | un test fuera de la fidelidad visual tomaba una captura | `scripts/check-visual-policy.mjs --self-test`. El job `visual` tiene `timeout-minutes: 2` y bloquea: en CI entró en 25 s |
 
@@ -314,13 +314,13 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D23-24 | `@author` activaba la evidencia de auth | el mismo archivo: `check-pr-evidence.sh` no imprime `evidence` ante `@author` y sí ante `src/auth/login.php`. El workflow ya no usa `grep auth\|` |
 | D23-25 | el tamaño del PR por líneas bloqueaba (antes: 1.500 no bloqueaban) | el mismo archivo (`test_d23_25_size_never_blocks`): los seis `hygiene.yml` no traen `own_code_block`, la constitución dice que el tamaño solo avisa sobre 800 líneas, y 1.600 líneas propias salen 0 con `AVISO` |
 | D23-26 | `hygiene.yml` no era YAML | el mismo archivo: `yaml.safe_load` lee los seis archivos y los globs van entre comillas |
-| D23-27 | gitleaks leía todo el historial | el mismo archivo: `security.yml` pasa `--log-opts` con `base..HEAD` y, en push, `PUSH_BEFORE..PUSH_AFTER` |
+| D23-27 | gitleaks leía todo el historial | el mismo archivo: `security.yml` pasa `--log-opts` con `base..HEAD` y, en push, `PUSH_BEFORE..PUSH_AFTER` (sin disparador `push` desde 1.4.5+mas.7: ver D28-22) |
 | D23-10 | el test aceptaba el exit 127 | el mismo archivo: `check-debug-leftovers` sale exactamente 1 y el mensaje contiene `MAS-DEBUG` y `dd(` |
 | D23-29 | `install_hygiene_assets` leía fuera de FileHelper | el mismo archivo: `mas.py` usa `files.iterdir` y `files.read_text` para semgrep y `gitignore-base` |
 | D23-21 | en Windows `bash` era el stub de WSL | el mismo archivo: sin bash de MSYS se usa el `.ps1` gemelo o se salta con el mismo motivo que `requires_bash` |
 | D23-30 | eslint 9.39.1 con sonarjs 3.0.5 lanzaba FunctionType | el mismo archivo y el job de lint: el pin es eslint 9.39.1 con eslint-plugin-sonarjs 3.0.1; un archivo complejo sale 1 con un hallazgo sonarjs y uno simple sale 0 |
 | D23-24 | un título `upgrade` no pedía evidencia | el mismo archivo: `chore: upgrade PHP 8.3` imprime `evidence` |
-| D23-27 | en push gitleaks hacía fetch de una base vacía | el mismo archivo: el fetch de `GITHUB_BASE_REF` solo corre en pull_request; en push el rango es `before..GITHUB_SHA` y, si before es todo ceros, solo `GITHUB_SHA` |
+| D23-27 | en push gitleaks hacía fetch de una base vacía | el mismo archivo: el fetch de `GITHUB_BASE_REF` solo corre en pull_request; en push el rango era `before..GITHUB_SHA` y, si before era todo ceros, solo `GITHUB_SHA` (sin disparador `push` desde 1.4.5+mas.7: ver D28-22) |
 | D24-01 | `check-debug-leftovers` marcaba el propio script y `REGRESIONES.md` | `tests/test_mas_hygiene.py`: un diff con `dd(` o `console.log` en el script de higiene, en `*.md` o bajo `.specify/` sale 0. En `src/App.php` sale 1. `debug_leftovers_exclude` omite la ruta listada y el workflow pasa `--config` |
 | D24-02 | `specify init` agregaba `.specify/` al `.gitignore` de la raíz | el mismo archivo: un `.gitignore` previo conserva `node_modules/`, `vendor/` y la línea `.specify/` que ya estaba. Un init nuevo no escribe esa línea |
 | D24-03 | `specify preset update` sin `--priority` dejaba la prioridad en 10 | el mismo archivo: un preset instalado con prioridad 5 sigue en 5 tras `preset update`. Con `--priority 10` pasa a 10 |
@@ -352,7 +352,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D26-07 | la cobertura contaba `.specify/reference` | el mismo archivo: un diff bajo `.specify/reference/apps/api/src` deja `lineTotal` en 0 |
 | D26-08 | `specify preset list` con la misma prioridad ordenaba `mas-core` antes que el stack | el mismo archivo: la salida lista `mas-stack-nestjs-react` antes que `mas-core`. `list_by_priority` coincide |
 | D26-09 | la telemetría leía `process.env.CI` y `check-env-example`, que también recorría `scripts/`, lo exigía en `.env.example` | el mismo archivo: `check-env-example.mjs --self-test` falla si `PORT` falta en la app, ignora `process.env.CI` en `scripts/` y rechaza un nombre armado por partes en `apps/`. La telemetría usa `process.env.CI` y `process.env.SPEC_FEATURE` literales |
-| D26-10 | `docs/metrics/runs.jsonl` no debe versionarse en las ramas de trabajo ni en main o master; el historial va a la rama `metrics` | el mismo archivo: `.gitignore` excluye `docs/metrics/runs.jsonl` y `.specify/telemetry/runs.jsonl`. `harness-weekly.yml` tiene schedule y `workflow_dispatch`, `contents: write` solo en el job, y `git push origin metrics` sin `--force`. `pnpm metrics` lee `origin/metrics` |
+| D26-10 | `docs/metrics/runs.jsonl` no debe versionarse en las ramas de trabajo ni en main o master; el historial va a la rama `metrics` | el mismo archivo: `.gitignore` excluye `docs/metrics/runs.jsonl` y `.specify/telemetry/runs.jsonl`. `pnpm metrics` lee `origin/metrics`. El esqueleto ya no trae un workflow que publique en `metrics` (se quitó `harness-weekly.yml` en 1.4.5+mas.7; ver «Guardar las métricas»); `scripts/merge-week-metrics.mjs` queda para retomarlo |
 | D26-11 | un diff podía agregar un disable, un test saltado, un umbral más bajo, un ignore nuevo o un `process.env` armado por partes | el mismo archivo: `check-gate-gaming.mjs --self-test` falla en los cinco fixtures y pasa en la versión justificada. `lint-gates.yml` lo corre con `if: always()`. `AGENTS.md` prohíbe esquivar un gate |
 | D26-12 | la API no tenía logs JSON, request id, ocultamiento ni audit, y la web no tenía fixture de consola | el mismo archivo: `logging.spec.ts` exige JSON, `X-Request-Id`, cada campo oculto y los cinco eventos de audit. El fixture de la web está en `check-lint-fixtures.mjs`. `.env.example` tiene `LOG_LEVEL`. No hay paquete de trazas |
 | D26-13 | no había archivo de log, o quedaba prendido sin pedirlo | el mismo archivo: sin `LOG_FILE` no aparece `pino-roll` ni un archivo; con `LOG_FILE` el JSON oculta `password`. `.env.example` documenta `LOG_FILE` y `LOG_FILE_RETENTION_DAYS`. `.gitignore` y `.dockerignore` ignoran `logs/` |
@@ -366,7 +366,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
 | D27-01 | el asunto del commit se interpolaba en un comando de shell | `tests/test_mas_v145_mas4.py`: los skills de fase e implement escriben `.git/COMMIT_MSG` y usan `git commit -F`; `auto-commit.sh` y `release-trigger.yml` no meten `${{ }}` ni el mensaje dentro de `git commit -m` |
-| D27-02 | publish-metrics descargaba el artefacto de cualquier run | el mismo archivo: `nestjs-react-metrics.yml` y `harness-weekly.yml` limitan `workflow_run` a su workflow de CI, `main`, `push`, `success` y el mismo repositorio, descargan solo `github.event.workflow_run.id`, y `acceptTelemetry` rechaza tamaño, esquema y caracteres de control antes de publicar. El job solo tiene `actions: read` y `contents: write` |
+| D27-02 | publish-metrics descargaba el artefacto de cualquier run | el mismo archivo: `nestjs-react-metrics.yml` (el de este repositorio; el esqueleto ya no trae `harness-weekly.yml`) limita `workflow_run` a su workflow de CI, `main`, `push`, `success` y el mismo repositorio, descargan solo `github.event.workflow_run.id`, y `acceptTelemetry` rechaza tamaño, esquema y caracteres de control antes de publicar. El job solo tiene `actions: read` y `contents: write` |
 | D27-03 | `check-new-deps.mjs` aceptaba una caché commiteada del registro, también si un symlink externo resolvía dentro del worktree | el mismo archivo: `readExternalCache` ignora una ruta dentro del worktree, `cacheDirIsExternal` usa `realpathSync` en la raíz y en la caché si existe, `trackedRegistryCache` falla si `node_modules/.cache/npm-registry/` está en git, `.gitignore` la ignora y `lint-gates.yml` restaura `actions/cache` con `hashFiles('pnpm-lock.yaml')`. `test_d27_09_symlink_cache_inside_the_worktree_is_rejected` |
 | D27-04 | la licencia se leía de `dist-tags.latest` y no de la versión pineada, y una versión con `/` o `..` podía pedir `latest` | el mismo archivo: `versionRegistryUrl` codifica cada segmento con `encodeURIComponent`, solo arma la URL si la versión es semver estricto, el `version` del registro tiene que ser el del lock y la integridad del lock se compara con `dist.integrity`. Sin integridad no aprueba. El test comprueba el host con `new URL(url).hostname`, no con una subcadena |
 | D27-05 | `writes redacted JSON when a path is set` leía el archivo antes de que pino terminara de escribirlo y `JSON.parse` veía una línea vacía | `apps/api/src/logging/pino-options.ts`: `writeRolledLog` espera `logger.flush` y el evento `finish` del stream antes de resolver. Lo cubre `logging.spec.ts` en el job `reference`. El PR no tocó ese spec; el fallo era la carrera |
@@ -384,13 +384,13 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
-| D28-01 | ningún workflow cancelaba la corrida anterior, o un workflow que publica también cancelaba | `tests/test_mas_v145_mas5.py`: cada YAML del esqueleto trae `cancel-in-progress: true`, salvo `harness-weekly.yml` (`publish-metrics`), que no trae esa clave |
+| D28-01 | ningún workflow cancelaba la corrida anterior, o un workflow que publica también cancelaba | `tests/test_mas_v145_mas5.py`: cada YAML del esqueleto trae `cancel-in-progress: true` (desde 1.4.5+mas.7 ya no hay en el esqueleto un workflow que publique, así que no queda excepción) |
 | D28-02 | `integration` y `upgrade-datos` corrían aunque `verify` fallara, y `ci.yml` repetía `pnpm audit` | el mismo archivo: `ci.yml` declara `needs: [verify]` en esos dos jobs y no contiene `pnpm audit`. `security.yml` sí lo contiene |
 | D28-03 | cuatro jobs de lint y los gates baratos pedían cada uno su install | el mismo archivo: `lint-gates.yml` tiene un solo job y, en ese orden, gitleaks, commits, pr-hygiene, oxlint y madge. `gitleaks.yml` y `commits.yml` no se disparan en `pull_request` |
-| D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corre solo `post-merge` |
-| D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es `workflow_dispatch` y `schedule`, sin `pull_request`, y el archivo no menciona `screenshot` |
+| D28-05 | un cambio de docs disparaba verify completo, no había caché de pnpm y el push a la rama de integración repetía el PR | el mismo archivo: `verify` clasifica `specs/`, `docs/`, `.md` y `.mdx`, `setup-node` usa `cache: pnpm`, y el push corría solo `post-merge` (el job se quitó en 1.4.5+mas.7: ver D28-22) |
+| D28-06 | `visual.yml` era obligatorio en el pull request y podía capturar pantallas | el mismo archivo: el trigger es solo `workflow_dispatch` (antes de 1.4.5+mas.7 también `schedule`; ver D28-22), sin `pull_request`, y el archivo no menciona `screenshot` |
 | D28-10 | cada job de `ci.yml` volvía a instalar y a construir | el mismo archivo: `prepare` publica `ci-workspace` y los jobs que lo necesitan lo bajan. Hay un solo `pnpm install`. La caché de build usa el hash de `pnpm-lock.yaml` y Node 26.13.1 |
-| D28-11 | cada pull request corría la suite entera, sin shards ni caché de Vitest o Playwright | el mismo archivo: `ci-test-plan.mjs` elige `--changed origin/<github.base_ref>` y cae a la suite completa si falta un test, si la base es `main`/`master`, en push o en el cron. `verify`, `integration` y `e2e-critical` agregan los shards. La cobertura del diff reutiliza el lcov afectado y no acepta un archivo vacío |
+| D28-11 | cada pull request corría la suite entera, sin shards ni caché de Vitest o Playwright | el mismo archivo: `ci-test-plan.mjs` elige `--changed origin/<github.base_ref>` y cae a la suite completa si falta un test, si la base es `main`/`master`, en `workflow_dispatch` (en push y en el cron hasta 1.4.5+mas.7; ver D28-22). `verify`, `integration` y `e2e-critical` agregan los shards. La cobertura del diff reutiliza el lcov afectado y no acepta un archivo vacío |
 | D28-04 | Stryker corría e instalaba aunque el diff no tuviera código mutable, o el umbral bajaba | `tests/test_mas_v145_mas5.py`: el job `mutation` tiene `needs: [diff-quality]`, el install y `--run` dependen de `--has-mutable`, y `thresholds.break` sigue en `plan.threshold` con `--incremental` |
 | D28-08 | mutation, diff-quality y los e2e que no son critical corrían también en un pull request borrador | el mismo archivo: esos jobs tienen `github.event.pull_request.draft == false`. El trigger incluye `ready_for_review`. verify, lint-gates, security y e2e-critical no usan ese `if` |
 | D28-09 | el flujo de agentes no era el mismo en la constitución, `AGENTS.md` y `ci-minutes.mdc`, o faltaban `lint:fast`, `typecheck` o el ignore de basura | el mismo archivo: la sección `## Flujo de agentes` tiene los ocho puntos, la excepción de agentes en la nube y es idéntica en los tres archivos. `package.json` define `lint:fast` y `typecheck`. `.gitignore` trae `*:Zone.Identifier`, `.env*` con `!.env.example`, `dist` y `build`. `preset update` repone la regla |
@@ -400,7 +400,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | D28-15 | `unit` ejecutaba `node_modules` de Node 26.13.1 sin fijar esa versión | el mismo archivo: el job `unit` usa `actions/setup-node` con `.nvmrc` |
 | D28-16 | los shards de cobertura subían el mismo `lcov.info` y uno pisaba al otro | el mismo archivo: cada shard publica `lcov-${{ matrix.shard }}` y el agregador concatena todos los `lcov.info` |
 
-## Mejoras J18 (benchmark de kits)
+## Mejoras J18 (benchmark de kits, v1.4.5-mas.7)
 
 | ID | Qué se rompió | Dónde se prueba |
 | --- | --- | --- |
@@ -417,7 +417,7 @@ Pendientes de la demo 2 que solo quedaron como frases en `stack-context.md` (loc
 | J18-10 | el health check de Cake exigía 2xx en `/` y con `debug` 0 el home da 404 (K11) | `tests/test_mas_testing_kit.py::test_cake_serve_app_accepts_a_404_home` |
 | J18-11 | nada avisaba cuando un PR tocaba archivos compartidos del starter | `tests/test_mas_upgrade_and_shared_files.py` (`check-shared-files`, solo aviso) |
 
-## Ramas de feature (v1.4.5-mas.6)
+## Ramas de feature (v1.4.5-mas.7)
 
 Afecta a los seis stacks. El diagnóstico hablaba de D27-01..03; esos ids ya documentan la release mas.4, así que estos casos usan el siguiente id libre.
 
@@ -427,6 +427,24 @@ Afecta a los seis stacks. El diagnóstico hablaba de D27-01..03; esos ids ya doc
 | D28-18 | un re-run de `/speckit.specify` en la rama de la feature hacía `git checkout -b` otra vez | el mismo archivo: `test_d28_18_rerun_on_the_feature_branch_reuses_it` con `--reuse-current`. PowerShell usa `-ReuseCurrent` |
 | D28-19 | `finish-feature` inventaba `main` en el primer commit cuando la base era `testing`, `master` o `develop` | el mismo archivo: `test_d28_19_finish_feature_does_not_invent_main_on_a_testing_repo` (bash y, si hay `pwsh`, PowerShell) |
 | D28-20 | el hook `before_specify` de la extensión git creaba una segunda rama además de la de MAS | el mismo archivo: `test_d28_20_git_extension_branch_is_not_duplicated`. `speckit.specify.md` prohíbe volver a correr `create-new-feature-branch` y `--reuse-current` se queda en la rama `NNN-*` aunque `specs/` todavía no exista |
+
+## Guardar las métricas (v1.4.5-mas.7)
+
+| ID | Qué cambió | Dónde se prueba |
+| --- | --- | --- |
+| D28-21 | se quitó `harness-weekly.yml` del esqueleto: el historial del arnés en la rama `metrics` no se publica por ahora (Simón lo retomará). Se conservan `scripts/merge-week-metrics.mjs` (con su `--self-test` y `acceptTelemetry`), `scripts/harness-telemetry.mjs` y el artefacto `harness-telemetry` que sube el smoke del kit (`nestjs-react-smoke.yml`; el `lint-gates.yml` del esqueleto no sube ese artefacto) | `tests/test_mas_v145_mas7.py::test_harness_weekly_is_gone_but_the_metrics_pieces_stay`. Los tests de `mas3`, `mas4`, `mas5` y `ci_summary` ya no exigen ese workflow |
+
+## Los workflows solo corren en PR a testing, master y main (v1.4.5-mas.7)
+
+| ID | Qué cambió | Dónde se prueba |
+| --- | --- | --- |
+| D28-22 | los workflows que el kit instala corrían también en `push` (a `main`, `testing`, `develop`, `master` o a cualquier rama) y en `schedule` (CI nocturno y `visual.yml`). Ahora `pull_request` queda filtrado a `branches: [testing, master, main]` y se quitan `push` y `schedule`; `workflow_dispatch` se conserva donde estaba. `ci.yml` pierde el job `post-merge`, la rama de `prepare` para eventos que no son PR y los `if` por `push`/`schedule`. `gitleaks.yml` (antes solo push a `main`) y `visual.yml` (antes solo `schedule`) quedan solo manuales. `commits.yml` y `upgrade-on-data.yml` siguen solo manuales, sin `pull_request` hasta que Simón decida. `security.yml` del núcleo pierde la rama `PUSH_BEFORE`. Los `tests.yml` de cakephp2, laravel y moodle corren en PR a esas ramas y a mano. `AGENTS.md`, `ci-minutes.mdc`, la constitución, `docs/mas/security-gate.md` y las guías de testing lo dicen | `tests/test_mas_v145_mas7.py::test_d28_22_workflows_run_only_on_pull_requests_to_testing_master_main`. Ajustados: `test_d28_05_docs_skip_and_pnpm_is_cached`, `test_d28_06_visual_is_not_a_pull_request_check`, `test_d28_11_affected_tests_shards_and_caches` y `test_d29_15_full_scan_mode_per_stack_and_manual_dispatch_runs_it` |
+
+## Conventional Commits activo en todos los stacks (v1.4.5-mas.7)
+
+| ID | Qué cambió | Dónde se prueba |
+| --- | --- | --- |
+| D28-23 | en los stacks PHP `conventional-commits.yml` quedaba solo como plantilla en `.specify/templates/ci/` y ningún PR validaba los commits. Ahora `specify init` (integración distinta de `none`) lo instala en `.github/workflows/conventional-commits.yml` con `pull_request` a `testing`, `master` y `main`, lo refresca solo si no fue editado, y la plantilla cae a `.specify/presets/mas-core/scripts/bash` en proyectos `--script ps`. nestjs-react no lo recibe porque `lint-gates.yml` ya corre commitlint sobre el título y cada commit del PR. El hook `commit-msg` sigue igual | `tests/test_mas_v145_mas7.py`: `test_d28_23_conventional_commits_is_an_active_pr_workflow_in_every_php_stack`, `test_d28_23_ps_projects_resolve_the_bash_validator_from_the_preset`, `test_d28_23_nestjs_keeps_commitlint_in_lint_gates_without_a_duplicate`, `test_d28_23_modified_workflow_is_kept_and_unmodified_one_refreshed`, `test_d28_23_integration_none_installs_no_workflow` y `test_d28_23_hygiene_excludes_the_kit_workflow` |
 
 ## Versiones probadas
 

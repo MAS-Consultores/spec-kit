@@ -108,7 +108,7 @@ Estos pasos valen para los tres. La sección del stack dice qué carpetas extra 
 
    En CakePHP, también `Console/cake`.
 4. Copiar `e2e/` solo si el proyecto va a tener Playwright. Si no se copia, el job de browser se salta.
-5. Ajustar el bloque `env` de `tests.yml` y la lista `on.push.branches`. Los valores por defecto alcanzan para un primer pipeline; lo que casi siempre cambia es la versión de PHP, las ramas y, si el login no es el del ejemplo, la ruta y el usuario de end to end.
+5. Ajustar el bloque `env` de `tests.yml` y la lista `on.pull_request.branches`. Los valores por defecto alcanzan para un primer pipeline; lo que casi siempre cambia es la versión de PHP, las ramas y, si el login no es el del ejemplo, la ruta y el usuario de end to end.
 6. Añadir al `.gitignore` de la raíz del proyecto:
 
    ```gitignore
@@ -161,7 +161,7 @@ Variables que suelen cambiar en `env`:
 | `PHP_VERSION` | `8.3` (Moodle 3: `7.4`) | Según el core |
 | `CUSTOM_APP_DIR` | vacío | Ruta de una app que no es componente, por ejemplo `public/miportal` |
 | `PROJECT_BEHAT_TAG` | `@project` | Si las features de `tests/behat` usan otro tag |
-| `on.push.branches` | `main`, `master`, `develop` | Las ramas reales del equipo |
+| `on.pull_request.branches` | `testing`, `master`, `main` | Las ramas que reciben PR (no hay disparador `push`) |
 
 `DB_*`, `PORTAL_BASE_URL` y las claves `PORTAL_*` apuntan a un sitio desechable que el propio job instala. No son secretos del campus real.
 
@@ -205,7 +205,7 @@ Variables que suelen cambiar:
 | `APP_NAME` / `VITE_APP_NAME` | `Laravel` | El nombre real, si los tests o Vite lo leen |
 | `PORTAL_LOGIN_PATH` | `/login` | Si el login no es el de Breeze |
 | `PORTAL_TEST_EMAIL` / `PORTAL_TEST_PASSWORD` | usuario fijo de CI | Tienen que coincidir con `create-playwright-users.php` |
-| `on.push.branches` | `main`, `master`, `develop`, `testing` | Las ramas reales |
+| `on.pull_request.branches` | `testing`, `master`, `main` | Las ramas que reciben PR (no hay disparador `push`) |
 
 `APP_KEY` del workflow es una clave fija de testing. Sirve para CI. No es la clave de producción.
 
@@ -232,7 +232,7 @@ Variables que suelen cambiar:
 | `DB_NAME` | `cakephp_test` | Si la app espera otro nombre |
 | `PORTAL_LOGIN_PATH` | `/users/login` | La ruta real del formulario |
 | `PORTAL_TEST_USER` / `PORTAL_TEST_PASSWORD` | usuario fijo de CI | Tienen que coincidir con el seed |
-| `on.push.branches` | `main`, `master`, `develop`, `testing` | Las ramas reales |
+| `on.pull_request.branches` | `testing`, `master`, `main` | Las ramas que reciben PR (no hay disparador `push`) |
 
 El usuario de Playwright conviene crearlo con el shell de Cake, no con un `INSERT` a mano. El shell pasa por el hashing y el `beforeSave` de la app. `create-playwright-users.php` llama a `PlaywrightSeed` si el shell está copiado. El `INSERT` con `md5` que usa como respaldo casi nunca coincide con la autenticación real.
 
@@ -348,7 +348,9 @@ Cada feature de plugin empieza con `@local_<plugin>`. Las de proyecto, con `@pro
 
 ## 7. Qué hace el pipeline
 
-El archivo es `.github/workflows/tests.yml`. Corre en pull request, en push a las ramas listadas y cuando alguien lo dispara a mano.
+El archivo es `.github/workflows/tests.yml`. Corre en pull request hacia `testing`, `master` y `main`, y cuando alguien lo dispara a mano. No corre en push.
+
+Junto a él, `specify init` (con una integración distinta de `none`) deja activos en `.github/workflows/` los gates de MAS con el mismo disparador: `pr-hygiene.yml`, `security.yml` y `conventional-commits.yml`. Este último valida que el título del PR y cada commit sigan Conventional Commits; el hook local `commit-msg` (`.specify/templates/githooks/commit-msg`) sigue valiendo para atraparlo antes del push.
 
 Orden:
 
@@ -379,7 +381,7 @@ Comprobar:
 
 Lo común, en este orden:
 
-1. Ramas del `on.push`.
+1. Ramas de `on.pull_request.branches`.
 2. Versión de PHP (y de Node, si hay frontend).
 3. Ruta de login y usuario de end to end, sincronizados con el script que siembra ese usuario.
 4. Selectores de `e2e/tests/auth.spec.ts` si el formulario no es el del ejemplo (Breeze en Laravel, `/users/login` en Cake, login de Moodle con `?saml=off`).

@@ -2345,6 +2345,7 @@ _COMMON_EXCLUDES = (
     ".github/pull_request_template.md",
     ".github/PULL_REQUEST_TEMPLATE/",
     ".github/workflows/commits.yml",
+    ".github/workflows/conventional-commits.yml",
     ".github/workflows/pr-hygiene.yml",
     ".github/workflows/security.yml",
 )
@@ -3005,9 +3006,21 @@ def _install_codeowners(files: object, project_path: Path, core: Path, stack: Ma
     _write_shared_bytes(project_path, dest, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
-def install_conventional_commit_assets(project_path: Path) -> None:
-    """Copy the shared commit validator, hook, and CI template into the project."""
+def install_conventional_commit_assets(
+    project_path: Path,
+    stack: MasStack | None = None,
+    report: object | None = None,
+) -> None:
+    """Copy the shared commit validator, hook, and CI template into the project.
+
+    With a stack and an integration other than ``none``, the CI template is also
+    installed as the active ``.github/workflows/conventional-commits.yml`` (pull
+    requests to testing, master and main). nestjs-react does not get it: its
+    ``lint-gates.yml`` already runs commitlint on the PR title and every commit.
+    """
     core = project_path / ".specify" / "presets" / "mas-core"
+    kit_template = project_path / ".specify" / "templates" / "ci" / "conventional-commits.yml"
+    previous_template = kit_template.read_bytes() if kit_template.is_file() else None
     # Validators are shared-infra scripts. Refresh rewrites that copy. Writing
     # them again here changes newlines on Windows and leaves the file behind
     # when init rolls back.
@@ -3039,6 +3052,53 @@ def install_conventional_commit_assets(project_path: Path) -> None:
             content.encode("utf-8"),
             mode=0o755 if executable else 0o644,
         )
+    if stack is None or stack.id == "nestjs-react" or _project_integration(files, project_path) == "none":
+        return
+    _install_root_workflow(
+        files,
+        project_path,
+        core / "templates" / "ci" / "conventional-commits.yml",
+        ".github/workflows/conventional-commits.yml",
+        previous_template,
+        report,
+        source_hint=".specify/templates/ci/conventional-commits.yml",
+    )
+
+
+def _project_integration(files: object, project_path: Path) -> str:
+    """The integration recorded in .specify/init-options.json, or "" when unknown."""
+    import json
+
+    try:
+        return json.loads(files.read_text(project_path / ".specify" / "init-options.json")).get("integration") or ""  # type: ignore[attr-defined]
+    except (FileNotFoundError, ValueError):
+        return ""
+
+
+def _install_root_workflow(
+    files: object,
+    project_path: Path,
+    source: Path,
+    rel: str,
+    previous: bytes | None,
+    report: object | None,
+    *,
+    source_hint: str,
+) -> None:
+    """Install a kit workflow under .github/workflows when missing; refresh it only when unmodified."""
+    from .integrations._file_changes import make_directories
+    from .kit_refresh import refresh_root_file
+    from .shared_infra import _write_shared_bytes
+
+    payload = files.read_text(source).encode("utf-8")  # type: ignore[attr-defined]
+    dest = project_path / rel
+    if dest.exists() or dest.is_symlink():
+        refresh_root_file(project_path, rel, payload, previous, report, source_hint=source_hint)  # type: ignore[arg-type]
+        return
+    make_directories(dest.parent)
+    _write_shared_bytes(project_path, dest, payload, mode=0o644)
+    if report is not None and getattr(report, "active", False):
+        report.mark_updated(rel, "added by the kit")  # type: ignore[attr-defined]
 
 
 def _conventional_git_config(text: str) -> str:

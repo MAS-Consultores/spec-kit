@@ -331,7 +331,7 @@ def render_components_doc(presets_dir: Path, stack_ids: tuple[str, ...]) -> str:
         "",
         "`specify init` writes `.specify/components.json` (globs compiled to regexes) and the"
         " `# Mandatory Components` section of `.specify/memory/stack.md`."
-        " `check-components.sh` / `check-components.ps1` run in `security.yml` (PR and `main`)."
+        " `check-components.sh` / `check-components.ps1` run in `security.yml` (pull requests to `testing`, `master` and `main`)."
         " A missing component fails in `block` stacks and is listed in `report` stacks (legacy)."
         " A project without application code yet (`applies_when`) is `PENDIENTE`, and a kit older"
         " than the registry (no `components.json`) is skipped. An accepted gap goes in"

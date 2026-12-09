@@ -15,16 +15,12 @@
 # El PHPUnit del core (advanced_testcase con BD) no corre en CI: lo que necesita Moodle
 # (BD, capabilities, eventos, permisos denegados) se prueba en Behat o Playwright.
 #
-# Ajusta el bloque `env` y las ramas de `on.push`.
+# Ajusta el bloque `env`. Corre solo en pull request a testing, master y main (y a mano).
 name: Tests Moodle
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - master
-      - develop
+    branches: [testing, master, main]
   workflow_dispatch:
 
 permissions:

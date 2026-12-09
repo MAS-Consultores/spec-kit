@@ -275,7 +275,7 @@ e2e_gate ──┴─► e2e_playwright    si hay e2e/package.json
 | `PROJECT_BEHAT_TAG` / `PROJECT_BEHAT_COMPONENT` | `@project` / `projecttests` | Si quieres otro tag o nombre para las features de `tests/behat` |
 | `PORTAL_BASE_URL` | `http://127.0.0.1:8001` | Puerto del `php -S` de Playwright |
 | `PORTAL_TEST_PASSWORD` / `PORTAL_ADMIN_PASSWORD` | fijos | Son credenciales de un sitio desechable de CI; no hace falta secret |
-| `on.push.branches` | `main`, `master`, `develop` | Tus ramas |
+| `on.pull_request.branches` | `testing`, `master`, `main` | Las ramas que reciben PR (no hay disparador `push`) |
 
 ### Qué produce cada job
 

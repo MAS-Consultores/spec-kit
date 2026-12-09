@@ -18,12 +18,12 @@ components:
     category: sast
     controls: [1, 3, 4, 6, 8]
     tool: "security.yml (pnpm audit + check-security.sh --skip gitleaks) and gitleaks.yml from the reference skeleton; .specify/semgrep/mas-security-nest.yml"
-    why: "Principle I: new ERROR findings and secrets block the PR; push to main runs the full scan."
+    why: "Principle I: new ERROR findings and secrets block the PR; the full scan runs on a manual dispatch."
     proof:
       gate: "check-security (security.yml) + gitleaks.yml"
       semgrep_rules: [mas-nest-handler-without-access-metadata, mas-nest-cookie-without-flags, mas-nest-dangerously-set-inner-html, mas-nest-stack-in-response, mas-nest-no-eval]
       kit_tests:
-        - tests/test_mas_security_gate.py::test_d29_15_full_scan_mode_per_stack_and_main_runs_it
+        - tests/test_mas_security_gate.py::test_d29_15_full_scan_mode_per_stack_and_manual_dispatch_runs_it
         - tests/test_mas_nestjs_d18.py::test_d18_05_ci_runs_audit_and_semgrep
     evidence:
       - contains: {path: .github/workflows/security.yml, pattern: "check-security\\.sh\"? --skip gitleaks"}

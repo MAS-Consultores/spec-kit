@@ -44,10 +44,13 @@ chmod +x .githooks/commit-msg
 git config core.hooksPath .githooks
 ```
 
-Copy `.specify/templates/ci/conventional-commits.yml` to
-`.github/workflows/conventional-commits.yml`. The workflow has
+`specify init` (any integration except `none`) installs
+`.github/workflows/conventional-commits.yml` from
+`.specify/templates/ci/conventional-commits.yml`. It runs on pull requests to
+`testing`, `master` and `main` (opened, edited, synchronize, reopened), has
 `permissions: contents: read` and checks the pull request title and every
-commit from the merge base to HEAD with `.specify/scripts/bash/check-commit-msg.sh`.
+commit from the merge base to HEAD with `check-commit-msg.sh`. A later
+`specify init` refreshes it only when you did not edit it.
 
 ## Higiene y código limpio
 

@@ -901,11 +901,11 @@ def test_d23_26_hygiene_yml_is_quoted(projects: dict[str, Path]) -> None:
 def test_d23_27_gitleaks_is_limited_to_the_pr() -> None:
     workflow = (REPO / "presets/mas-core/templates/ci/security.yml").read_text(encoding="utf-8")
     assert "--log-opts" in workflow
-    assert "PUSH_BEFORE" in workflow
+    # v1.4.5-mas.7: no push trigger, so there is no PUSH_BEFORE range; only the PR range base..HEAD.
+    assert "PUSH_BEFORE" not in workflow
     assert "base}..HEAD" in workflow
     assert "github.event_name == 'pull_request'" in workflow
-    assert "0000000000000000000000000000000000000000" in workflow
-    assert "GITHUB_SHA" in workflow
+    assert "0000000000000000000000000000000000000000" not in workflow
 
 
 def test_d23_29_filehelper_reads_hygiene_assets() -> None:

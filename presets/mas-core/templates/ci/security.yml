@@ -14,7 +14,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  push:
+    branches: [testing, master, main]
   workflow_dispatch:
 
 jobs:
@@ -54,18 +54,10 @@ jobs:
 
       - name: Security gate on the change (blocking)
         id: sec_gate
-        env:
-          PUSH_BEFORE: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            if [ -z "${PUSH_BEFORE}" ] || [ "${PUSH_BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-              echo "push sin commit anterior en ${GITHUB_SHA}; lo cubre el escaneo completo" >&2
-              exit 0
-            fi
-            base="${PUSH_BEFORE}"
-          elif [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             base="$(git merge-base HEAD "origin/${GITHUB_BASE_REF}" || true)"
           else
             exit 0

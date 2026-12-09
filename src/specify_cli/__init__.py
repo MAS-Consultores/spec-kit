@@ -508,7 +508,7 @@ def install_mas_stack_presets(
         rel: (project_path / rel).read_bytes() if (project_path / rel).is_file() else None
         for rel in kit_owned_root
     }
-    install_conventional_commit_assets(project_path)
+    install_conventional_commit_assets(project_path, mas_stack, report=report)
     install_hygiene_assets(project_path, mas_stack, report=report, previous_stack=previous_stack)
     if report is not None and report.active:
         for rel, old in before.items():

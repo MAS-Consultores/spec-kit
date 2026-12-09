@@ -10,8 +10,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+    branches: [testing, master, main]
 
 # Constitution (nestjs-react, CI gates): a clean Postgres, `prisma generate`,
 # `prisma migrate deploy` (fails on "No migration found"), seed, the real API
@@ -22,7 +21,7 @@ on:
 jobs:
   e2e-full:
     # Draft PRs skip the full e2e (CI minutes); it starts on ready_for_review.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:

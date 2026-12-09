@@ -19,7 +19,7 @@ The mandatory components behind each control (package, rule, test and the check 
 - Registry packs: `semgrep_packs` in `hygiene.yml` (PHP stacks `p/php` and `p/owasp-top-ten`; Laravel also `p/typescript` and `p/react`; NestJS `p/typescript`, `p/react`, `p/owasp-top-ten`).
 - Excluded paths: `security_excludes` (`.specify`, `node_modules`, `vendor`, `moodle-core`, `storage`, `bootstrap/cache`, `public/build`, `dist`, `coverage`, `*.min.js`).
 - gitleaks: the project's `.gitleaks.toml` if present, else `.specify/templates/gitleaks.toml` (default rules; allowlist only for test fixtures, `*.spec.ts`/`*.test.ts`, `.env.example`, `.specify/`, `node_modules/`, `vendor/`, `moodle-core/`).
-- Workflow: `.github/workflows/security.yml` for every stack except nestjs-react, whose reference skeleton ships `security.yml` (pnpm audit + this script with `--skip gitleaks`) and `gitleaks.yml`. All of them run on pull requests and on push to `main` (core: every push), so with `security_full_mode: block` a finding turns `main` red; the diff gate runs only where there is a base to compare.
+- Workflow: `.github/workflows/security.yml` for every stack except nestjs-react, whose reference skeleton ships `security.yml` (pnpm audit + this script with `--skip gitleaks`) and `gitleaks.yml`. `security.yml` runs on pull requests to `testing`, `master` and `main`, and on a manual dispatch (`workflow_dispatch`), which is where the full scan with `security_full_mode: block` runs without a base to compare. `gitleaks.yml` is manual only: on pull requests gitleaks runs inside `lint-gates.yml`. There is no `push` trigger, so a finding that reaches `main` is not flagged until the next pull request or a manual run.
 
 ## Rules per stack
 

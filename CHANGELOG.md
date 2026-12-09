@@ -4,9 +4,39 @@
 
 ## [Unreleased]
 
-## [1.4.5+mas.6] - 2026-12-03
+## [1.4.5+mas.7] - 2026-12-09
 
-Integra en `auto-tests` (que ya traía `main` hasta 1.4.5+mas.5) las mejoras de las rondas J18 a J25: summaries de GitHub Actions en todos los workflows, Moodle sin PHPUnit del core, tamaño de PR que solo avisa, gates de seguridad y código limpio sobre el diff, y las correcciones encontradas con `act` y con CI real. Lo de `main` se conserva: `ci.yml` con shards y plan de tests, `lint-gates.yml`, logging con pino y audit, telemetría del arnés en la rama `metrics`, `check-new-deps`, `check-gate-gaming`, `check-spec-traceability` y la fusión de `hygiene.yml` al reinstalar.
+Reúne en `auto-tests` dos líneas de trabajo: las mejoras de las rondas J18 a J25 (que se integraron sobre `main` hasta 1.4.5+mas.5) y el arreglo de ramas de feature de `main` (PR #33, que se publicó como mas.6 y aquí se renumera a mas.7 para no chocar con esta rama). Las mejoras J18 a J25 son: summaries de GitHub Actions en todos los workflows, Moodle sin PHPUnit del core, tamaño de PR que solo avisa, gates de seguridad y código limpio sobre el diff, y las correcciones encontradas con `act` y con CI real. Lo de `main` se conserva: `ci.yml` con shards y plan de tests, `lint-gates.yml`, logging con pino y audit, telemetría del arnés en la rama `metrics`, `check-new-deps`, `check-gate-gaming`, `check-spec-traceability` y la fusión de `hygiene.yml` al reinstalar.
+
+### Ramas de feature (de `main`, PR #33)
+
+- `create-new-feature` (sh, ps1 y py): al numerar la feature cuenta también las ramas `NNN-*` locales y remotas que aún no se fusionaron, no solo `specs/`; volver a la base ya no repite `001` (D28-17). El dry-run no cuenta ramas git.
+- Un re-run de `/speckit.specify` en la rama de la feature la reutiliza con `--reuse-current` (`-ReuseCurrent` en PowerShell) en vez de hacer `git checkout -b` otra vez (D28-18). `speckit.specify.md` prohíbe volver a correr `create-new-feature-branch`, así que el hook `before_specify` de la extensión git no crea una segunda rama (D28-20).
+- `finish-feature` (sh y ps1) no inventa `main` en el primer commit cuando la base del repo es `testing`, `master` o `develop` (D28-19).
+- Tests: `tests/test_mas_branch_sprawl.py`. Detalle en `presets/mas-stack-nestjs-react/REGRESIONES.md`, sección «Ramas de feature (v1.4.5-mas.7)».
+
+### Métricas del arnés: se quita `harness-weekly.yml`
+
+- Se elimina `presets/mas-stack-nestjs-react/reference/.github/workflows/harness-weekly.yml`, el workflow que publicaba `docs/metrics/runs.jsonl` y `harness.md` en la rama `metrics`. Guardar las métricas se retoma más adelante.
+- Se conservan `scripts/merge-week-metrics.mjs` (con su `--self-test`), `harness-telemetry.mjs` (lo corre `pnpm verify`) y el artefacto `harness-telemetry` que sube el smoke del kit (`nestjs-react-smoke.yml`), además de `pnpm metrics`, que lee `origin/metrics`.
+- Se ajustan las referencias: las reglas de CI minutos (`AGENTS.md`, `ci-minutes.mdc` y la constitución de nestjs-react) ya no citan `publish-metrics` como ejemplo; `REGRESIONES.md` suma D28-21; los tests de `mas3`, `mas4`, `mas5` y `ci_summary` dejan de exigir el workflow, y `test_mas_v145_mas7.py` comprueba que no queda rastro.
+
+### Los workflows solo corren en pull requests a `testing`, `master` y `main`
+
+- Los workflows que el kit instala en cada proyecto ya no corren en `push` ni en `schedule`. `pull_request` queda filtrado a `branches: [testing, master, main]` (conserva sus `types`) y `workflow_dispatch` se mantiene donde estaba. Afecta a `presets/mas-core/templates/ci/{pr-hygiene,security,conventional-commits}.yml`, a los `tests.yml` de cakephp2, laravel y moodle y a los workflows de `presets/mas-stack-nestjs-react/reference/.github/workflows/`. Los workflows propios del repo del kit no cambian.
+- `ci.yml` de nestjs-react: se elimina el job `post-merge` (la suite completa en push y de noche), la rama de `prepare` que clasificaba eventos que no son PR y los `if` por `push`/`schedule`. La suite completa sigue corriendo en un PR cuando el plan de tests no puede acotar el diff, y siempre en un PR a `main` o `master`. `e2e.yml` pierde `push` y su `if` solo mira el borrador.
+- `gitleaks.yml` (antes push a `main`) y `visual.yml` (antes `schedule`) quedan solo manuales; en un PR gitleaks ya lo corre `lint-gates.yml`. `commits.yml` y `upgrade-on-data.yml` siguen solo manuales y no reciben `pull_request` hasta que Simón decida.
+- Costo: un commit que llega a una rama sin PR (por ejemplo un push directo) ya no dispara CI, y no hay corrida nocturna.
+- Se actualizan `AGENTS.md`, `ci-minutes.mdc`, la constitución de nestjs-react, `docs/mas/security-gate.md`, las guías de testing, `REGRESIONES.md` (D28-22) y los tests `mas5` y `security_gate`; `test_mas_v145_mas7.py` fija los disparadores de los 19 workflows.
+
+### Conventional Commits activo en el PR de todos los stacks
+
+- `specify init` instala `.github/workflows/conventional-commits.yml` en cakephp2-mysql, laravel-inertia-react, moodle3, moodle5-plugin y moodle5-portal cuando la integración no es `none` (la misma condición que `security.yml`). Antes solo quedaba la plantilla en `.specify/templates/ci/` y había que copiarla a mano. Se escribe si falta y, en un init posterior, se actualiza solo si sigue idéntica a la copia anterior del kit; si el proyecto la editó, se conserva y se lista.
+- Disparador: `pull_request` a `testing`, `master` y `main` (opened, edited, synchronize, reopened), sin `push` ni `workflow_dispatch` (la plantilla no lo tenía).
+- La plantilla busca `check-commit-msg.sh` y `ci-summary.sh` en `.specify/scripts/bash` y, si no están (proyectos `--script ps`), en `.specify/presets/mas-core/scripts/bash`.
+- nestjs-react no recibe el workflow genérico: `lint-gates.yml` ya corre `scripts/check-commits.mjs --title` (commitlint del merge-base a HEAD y del título del PR) en cada PR; `commits.yml` sigue manual.
+- El hook local `commit-msg` no cambia. `visual.yml` sigue solo manual.
+- Docs: plantillas de los cinco stacks PHP, `GUIA.md`, `docs/mas/initialization-contract.md`, `AGENTS.md`, `ci-minutes.mdc` y la constitución de nestjs-react. `REGRESIONES.md` suma D28-23; `test_mas_v145_mas7.py` lo prueba.
 
 ### Integración de las dos ramas
 
@@ -14,7 +44,7 @@ Integra en `auto-tests` (que ya traía `main` hasta 1.4.5+mas.5) las mejoras de 
 - Constitución 1.9.0: suma a la 1.8.0 de esta rama las secciones **CI minutes** y **Flujo de agentes** de `main` (que allí eran la 1.3.0).
 - `specify init` sin TTY y sin `--integration`: reutiliza la integración ya instalada (`main`, D25-01); en un proyecto sin integración sigue sin elegir copilot en silencio y exige `--integration` o `SPECKIT_INTEGRATION_DEFAULT`.
 - `hygiene.yml`: `merge_hygiene_yml` de `main` (conserva overrides al reinstalar el mismo stack) ahora también conoce `clean_prerequisites`, `static_gates`, `tsc_projects`, `security_full_mode`, `semgrep_packs`, `security_excludes` y `shared_globs`. `own_code_block` ya no se escribe; si un archivo viejo lo trae, se conserva como clave desconocida y nadie lo lee.
-- nestjs-react: `diff-quality`, `mutation`, `security`, `e2e-critical` (con sus shards) y `harness-weekly` conservan la estructura de `main` (concurrency, `ready_for_review`, borradores, detección de diff de docs, shards, publicación en `metrics`) y suman el summary de `ci-summary.sh`, los gates con motivo y la base e2e. `lint-gates.yml` también escribe su summary. El código limpio del diff corre solo en `lint-gates` (pr-hygiene). `gitleaks.yml` queda manual como en `main`. `e2e.yml` (suite completa) respeta borradores y la concurrencia de `main`. Los jobs que levantan la API reciben `CSRF_SECRET` y `COOKIE_SECURE`.
+- nestjs-react: `diff-quality`, `mutation`, `security`, `e2e-critical` (con sus shards) conservan la estructura de `main` (concurrency, `ready_for_review`, borradores, detección de diff de docs, shards, publicación en `metrics`) y suman el summary de `ci-summary.sh`, los gates con motivo y la base e2e. `lint-gates.yml` también escribe su summary. El código limpio del diff corre solo en `lint-gates` (pr-hygiene). `gitleaks.yml` queda manual como en `main`. `e2e.yml` (suite completa) respeta borradores y la concurrencia de `main`. Los jobs que levantan la API reciben `CSRF_SECRET` y `COOKIE_SECURE`.
 - nestjs-react, API: el login combina el `requestId` y los eventos de audit de `main` con las cookies de sesión (`csrf-csrf`) de esta rama; `AppModule` carga `LoggingModule` y `ErrorsModule`.
 - Moodle: se quitan el job `integracion` (PHPUnit con core), `register-integration-suite.php` y los ejemplos `tests/integration/example_integration_test.php` y `local/ejemplo/tests/repository_integration_test.php` con sus referencias en workflows, docs y tests.
 

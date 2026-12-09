@@ -8,10 +8,9 @@ concurrency:
   cancel-in-progress: true
 
 # The pull request gate runs inside lint-gates.yml so gitleaks shares one install.
-# A push to main (merges included) is scanned here: lint-gates only runs on pull requests.
+# This workflow is manual only (workflow_dispatch): it scans the whole history on demand,
+# for example before a release. Workflows run on pull requests to testing, master and main only.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

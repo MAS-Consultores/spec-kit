@@ -245,6 +245,7 @@ MAS_INIT_EXTRA_FILES = [
     ".specify/presets/mas-stack-cakephp2-mysql/skills/clean-code-php/SKILL.md",
     ".specify/presets/mas-stack-cakephp2-mysql/templates/phpmd.xml",
     ".specify/presets/mas-stack-cakephp2-mysql/templates/phpcs.xml",
+    ".github/workflows/conventional-commits.yml",
     ".github/workflows/pr-hygiene.yml",
     ".github/workflows/security.yml",
     ".specify/semgrep/mas-hygiene.yml",

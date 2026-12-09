@@ -110,7 +110,7 @@ def test_d33_07_every_workflow_was_found() -> None:
     names = {p.name for p in WORKFLOWS}
     assert {
         "pr-hygiene.yml", "security.yml", "conventional-commits.yml", "tests.yml", "commits.yml", "diff-quality.yml",
-        "e2e.yml", "e2e-critical.yml", "visual.yml", "gitleaks.yml", "harness-weekly.yml", "upgrade-on-data.yml",
+        "e2e.yml", "e2e-critical.yml", "visual.yml", "gitleaks.yml", "upgrade-on-data.yml",
     } <= names
     assert len([p for p in WORKFLOWS if p.name == "tests.yml"]) == 3
 

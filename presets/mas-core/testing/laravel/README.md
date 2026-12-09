@@ -90,7 +90,7 @@ e2e_gate ──┘
 | `PORTAL_BASE_URL` | `http://127.0.0.1:8000` | Debe coincidir con `APP_URL` y `serve-app.sh` |
 | `PORTAL_LOGIN_PATH` | `/login` | Ruta real de login (Breeze/Fortify/custom) |
 | `PORTAL_TEST_EMAIL` / `PORTAL_TEST_PASSWORD` | fijos de CI | Sincronizar con `create-playwright-users.php` |
-| `on.push.branches` | main, master, develop, testing | Tus ramas |
+| `on.pull_request.branches` | testing, master, main | Las ramas que reciben PR (no hay disparador `push`) |
 
 ---
 

@@ -71,8 +71,10 @@ Antes de `git push`, corre `pnpm verify` en local y espera a que salga en verde.
 No relances GitHub Actions si el log y el árbol no cambiaron: hace falta un commit nuevo que corrija el fallo.
 En un borrador no corren mutation, diff-quality ni los e2e que no son critical. Arrancan con ready_for_review. verify, lint-gates, security y e2e-critical sí corren en borrador.
 La concurrencia cancela la corrida vieja del mismo pull request.
-No cancela un workflow que publica o escribe (`release`, `publish-metrics`).
-`visual.yml` no corre en el pull request y no toma capturas.
+No cancela un workflow que publica o escribe (`release`).
+Los workflows corren solo en pull requests hacia `testing`, `master` y `main`. No hay push ni schedule.
+`gitleaks.yml`, `visual.yml`, `commits.yml` y `upgrade-on-data.yml` se lanzan a mano (`workflow_dispatch`). `visual.yml` no toma capturas.
+Conventional Commits corre en cada pull request dentro de `lint-gates.yml` (commitlint sobre el título y cada commit); `commits.yml` es la misma validación a mano.
 La mutación mantiene su umbral y solo corre si el diff tiene código mutable.
 La cobertura del diff es `scripts/check-diff-coverage.mjs`.
 Sin lcov ese gate sale distinto de cero.

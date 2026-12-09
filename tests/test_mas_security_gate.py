@@ -417,7 +417,7 @@ def test_d29_14_every_kit_workflow_pins_actions_to_a_commit_sha() -> None:
     assert bad == []
 
 
-def test_d29_15_full_scan_mode_per_stack_and_main_runs_it() -> None:
+def test_d29_15_full_scan_mode_per_stack_and_manual_dispatch_runs_it() -> None:
     """Full scan blocks on main for Moodle 5, Laravel and NestJS; legacy stacks only report."""
     for stack in STACKS:
         expected = "report" if stack in ("cakephp2-mysql", "moodle3") else "block"
@@ -428,16 +428,18 @@ def test_d29_15_full_scan_mode_per_stack_and_main_runs_it() -> None:
     leaks = yaml.safe_load((REPO / "presets" / "mas-stack-nestjs-react" / "reference" / ".github" / "workflows" / "gitleaks.yml").read_text(encoding="utf-8"))
     for workflow in (core, nest):
         triggers = workflow[True] if True in workflow else workflow["on"]
-        assert "push" in triggers and "pull_request" in triggers
-    # nestjs-react: gitleaks runs on pull requests inside lint-gates.yml and on push to main here.
+        assert "push" not in triggers and "pull_request" in triggers
+        assert triggers["pull_request"]["branches"] == ["testing", "master", "main"]
+        assert "workflow_dispatch" in triggers
+    # nestjs-react: gitleaks runs on pull requests inside lint-gates.yml; gitleaks.yml is manual only.
     leak_triggers = leaks[True] if True in leaks else leaks["on"]
-    assert leak_triggers["push"]["branches"] == ["main"]
+    assert set(leak_triggers) == {"workflow_dispatch"}
     lint = yaml.safe_load((REPO / "presets" / "mas-stack-nestjs-react" / "reference" / ".github" / "workflows" / "lint-gates.yml").read_text(encoding="utf-8"))
     assert "pull_request" in (lint[True] if True in lint else lint["on"])
     assert any(step.get("id") == "gitleaks" for step in lint["jobs"]["lint-gates"]["steps"])
-    assert nest[True]["push"]["branches"] == ["main"]
+    assert "push" not in nest[True]
     run = next(step["run"] for step in nest["jobs"]["audit-and-semgrep"]["steps"] if step.get("name", "").startswith("Semgrep"))
-    # The full scan is outside the pull_request branch, so a push to main runs it.
+    # The full scan is outside the pull_request branch, so a manual dispatch runs it.
     lines = [line.strip() for line in run.rstrip().splitlines()]
     # The scan may run wrapped by ci-summary.sh (`... gate <file> <label> <hint> -- bash check-security.sh ...`).
     assert lines[-3] == "else" and lines[-1] == "fi"
