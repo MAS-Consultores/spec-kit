@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!--
+  MAS phpcs ruleset for moodle5-plugin (check-static.sh, gate "phpcs").
+  Base: moodle-extra from moodlehq/moodle-cs 3.9 (the moodle standard that
+  moodle-plugin-ci runs, plus constant visibility and PHPUnit data-provider
+  checks). The gate measures only the lines a change adds, errors and warnings.
+  PHPMD (.specify/templates/phpmd.xml) owns size and complexity
+  (CyclomaticComplexity 10, NPath 200, method 60 lines, 5 parameters); phpcs owns
+  format, naming, docblocks, boilerplate, MOODLE_INTERNAL, and the additions
+  below. A project override goes in phpcs.xml.dist at the root.
+-->
+<ruleset name="MAS-moodle5-plugin">
+    <description>Moodle coding style (moodle-extra) plus MAS additions for clean code.</description>
+    <arg name="extensions" value="php"/>
+    <exclude-pattern>*/moodle-core/*</exclude-pattern>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
+    <exclude-pattern>*/node_modules/*</exclude-pattern>
+    <exclude-pattern>*/.specify/*</exclude-pattern>
+    <!-- Testing-kit CI scripts (.github/) are kit-owned tooling, not application code. -->
+    <exclude-pattern>*/.github/*</exclude-pattern>
+
+    <rule ref="moodle-extra"/>
+
+    <!-- MAS addition: debug output never ships (Principle XIII, no leftovers). -->
+    <rule ref="Generic.PHP.ForbiddenFunctions">
+        <properties>
+            <property name="forbiddenFunctions" type="array">
+                <element key="var_dump" value="null"/>
+                <element key="var_export" value="null"/>
+                <element key="debug_zval_dump" value="null"/>
+                <element key="phpinfo" value="null"/>
+            </property>
+        </properties>
+    </rule>
+    <!-- MAS addition: no eval, shell backticks or silenced errors. -->
+    <rule ref="Squiz.PHP.Eval"/>
+    <rule ref="Generic.PHP.BacktickOperator"/>
+    <rule ref="Generic.PHP.NoSilencedErrors"/>
+    <!-- MAS addition: shallow nesting (guard clauses), which PHPMD does not measure. -->
+    <rule ref="Generic.Metrics.NestingLevel">
+        <properties>
+            <property name="nestingLevel" value="4"/>
+            <property name="absoluteNestingLevel" value="5"/>
+        </properties>
+    </rule>
+</ruleset>

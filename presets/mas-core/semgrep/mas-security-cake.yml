@@ -1,11 +1,134 @@
+# MAS security rules for CakePHP 2.x. ERROR blocks the security gate.
+# Constitution principle I and .specify/memory/stack.md ("Controles de seguridad nativos").
+# A deliberate exception carries `// nosemgrep: <rule-id> -- <reason>` on the line.
 rules:
   - id: mas-cake-auth-allow
     languages: [php]
     severity: ERROR
-    message: A new Auth->allow() must be justified in the PR and must not expose credential recovery.
-    pattern-regex: Auth->allow\s*\(
+    message: >-
+      A new Auth->allow() makes an action public. Justify it in the PR and never expose
+      credential recovery; `allow('login')` is the only implicit public action.
+    paths:
+      exclude: ["app/Test/"]
+    patterns:
+      - pattern: $this->Auth->allow(...)
+      - pattern-not: $this->Auth->allow('login')
+      - pattern-not: $this->Auth->allow(array('login'))
   - id: mas-cake-password-overwrite
     languages: [php]
     severity: ERROR
-    message: Do not write users.password without a verified one-time token.
-    pattern-regex: (users\.password|\['password'\]\s*=)
+    message: Do not write a password field from request data without a verified one-time token; hash it in the model.
+    paths:
+      exclude: ["app/Test/", "app/Model/"]
+    pattern-either:
+      - pattern: $DATA['User']['password'] = $X
+      - pattern: $this->request->data['User']['password'] = $X
+      - pattern: $M->saveField('password', ...)
+  - id: mas-cake-query-concat
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Model::query() with concatenation or interpolation. Use find() conditions or
+      query() with bound values (principle I control 3).
+    paths:
+      exclude: ["app/Test/", ".github/"]
+    pattern-either:
+      - pattern: $M->query($A . $B, ...)
+      - pattern: $M->query("...$X...", ...)
+  - id: mas-cake-view-echo-without-h
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A view prints a variable without h(). Escape every dynamic value with h()
+      (principle I control 4).
+    paths:
+      include: ["*.ctp"]
+      # Text emails are not HTML. Error views get $name, $message and $url
+      # already escaped by Cake 2's ExceptionRenderer (h() in error400/error500);
+      # escaping them again would show &amp;lt; to the user.
+      exclude: ["*/Emails/text/*", "*/View/Errors/*"]
+    pattern-regex: <\?(?:php\s+echo|=)\s+(?!h\(|__d?\(|\$this->|\$content_for_layout|\$scripts_for_layout|\$cakeDescription|\$cakeVersion|json_encode)[^;?]*\$\w+
+  - id: mas-cake-hardcoded-security-salt
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Security.salt and Security.cipherSeed must come from the environment
+      (getenv()), not a literal in the repository (principle I control 5).
+    pattern-either:
+      - pattern: Configure::write('Security.salt', "...")
+      - pattern: Configure::write('Security.cipherSeed', "...")
+  - id: mas-cake-debug-enabled
+    languages: [php]
+    severity: ERROR
+    message: >-
+      `debug` is a literal greater than 0. Read it from the environment with 0 as the
+      default (principle I controls 5 and 8).
+    patterns:
+      - pattern: Configure::write('debug', $N)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N > 0
+  - id: mas-cake-logout-without-post
+    languages: [php]
+    severity: ERROR
+    message: >-
+      logout() accepts GET. Require POST with $this->request->allowMethod('post') or
+      $this->Security->requirePost('logout'), and render it with Form->postLink()
+      (principle I control 2).
+    patterns:
+      - pattern: |
+          function logout(...) { ... }
+      - pattern-not: |
+          function logout(...) { ... $this->request->allowMethod(...); ... }
+      - pattern-not: |
+          function logout(...) { ... $this->request->onlyAllow(...); ... }
+      - pattern-not-inside: |
+          class $C extends $P { ... function beforeFilter(...) { ... $this->Security->requirePost(...); ... } ... }
+  - id: mas-cake-no-security-component
+    languages: [php]
+    severity: ERROR
+    message: >-
+      AppController loads no SecurityComponent, so no request has CSRF protection.
+      Add 'Security' to $components (principle I control 2).
+    patterns:
+      - pattern: |
+          class AppController extends Controller { ... public $components = array(...); ... }
+      - pattern-not: |
+          class AppController extends Controller { ... public $components = array(..., 'Security', ...); ... }
+      - pattern-not: |
+          class AppController extends Controller { ... public $components = array(..., 'Security' => $OPTS, ...); ... }
+  - id: mas-cake-security-check-disabled
+    languages: [php]
+    severity: ERROR
+    message: >-
+      This turns off a SecurityComponent check (csrfCheck or validatePost), so the
+      action accepts forged or tampered POSTs. Keep both on; a real exception is
+      `// nosemgrep: mas-cake-security-check-disabled -- <reason>` (principle I control 2).
+    pattern-either:
+      - pattern: $this->Security->csrfCheck = false;
+      - pattern: $this->Security->validatePost = false;
+      - pattern: |
+          array(..., 'csrfCheck' => false, ...)
+      - pattern: |
+          array(..., 'validatePost' => false, ...)
+  - id: mas-cake-security-component-unloaded
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Unloading SecurityComponent removes CSRF and form-tampering protection from
+      every action of this controller. Keep it loaded (principle I control 2).
+    pattern-either:
+      - pattern: $this->Components->unload('Security');
+      - pattern: $this->Components->disable('Security');
+  - id: mas-cake-unlocked-actions
+    languages: [php]
+    severity: ERROR
+    message: >-
+      unlockedActions skips CSRF and POST validation for the listed actions. Use it
+      only for a machine endpoint with its own auth (webhook, token API) and say so:
+      `// nosemgrep: mas-cake-unlocked-actions -- <reason>` (principle I control 2).
+    pattern-either:
+      - pattern: $this->Security->unlockedActions = $X;
+      - pattern: $this->Security->unlockedActions[] = $X;
+      - pattern: |
+          array(..., 'unlockedActions' => $X, ...)

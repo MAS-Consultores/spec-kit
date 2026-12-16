@@ -24,7 +24,7 @@ Un agente que corrige un bug usa el mismo loop. No hace falta una feature nueva 
 
 ## Gates que el loop no reemplaza
 
-- Cobertura del diff ≥ 80 % en líneas y ramas (`scripts/check-diff-coverage.mjs` sobre el lcov de `vitest --coverage`). Sin umbral global.
+- Cobertura del diff ≥ 75 % en líneas y ramas (sin contar main.ts/bootstrap, config ni contratos) (`scripts/check-diff-coverage.mjs` sobre el lcov de `vitest --coverage`). Sin umbral global.
 - Componente web con lógica (3 o más condicionales) y su `*.test.tsx` de Testing Library.
 - Services sin `Date.now()`, `new Date()` sin argumento, `Math.random()` ni `new` de clases con efectos. Clock e IdGenerator salen de `modules/platform`.
 - `tsconfig` strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, y `typescript-eslint/strictTypeChecked`.

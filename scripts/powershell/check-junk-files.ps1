@@ -26,8 +26,11 @@ foreach ($path in Get-Content -LiteralPath $Names) {
     if ($base -match '\.(pfx|p12|pem|key|xlsx|xls|csv|mbz)$' -or $base -match '\.sql\.gz$') {
         if ($path -notmatch 'Fixture|fixtures') { $blocked = $true }
     }
-    foreach ($prefix in $data) {
-        if ($path.StartsWith($prefix) -or $path.Contains('/' + $prefix)) { $blocked = $true }
+    # Marcadores que solo mantienen la carpeta en git (.gitignore, .gitkeep, empty) no son datos.
+    if ($base -notin @('.gitignore', '.gitkeep', 'empty')) {
+        foreach ($prefix in $data) {
+            if ($path.StartsWith($prefix) -or $path.Contains('/' + $prefix)) { $blocked = $true }
+        }
     }
     if ($blocked) {
         [Console]::Error.WriteLine("archivo prohibido: $path")

@@ -21,6 +21,4 @@ import { BearerVerifier } from "./bearer.service.js";
     }),
   ],
 })
-export class ApiMcpModule {
-  readonly label = "mcp";
-}
+export class ApiMcpModule {}

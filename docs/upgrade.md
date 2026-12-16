@@ -109,6 +109,8 @@ For existing Spec Kit projects, use the manifest-aware upgrade path first:
 
 The integration upgrade command uses the install manifest to detect local edits. If a managed integration file was modified after install, the command stops and asks you to inspect the change or rerun with `--force`.
 
+MAS stack projects: `specify init --here --force --stack <id> --integration <key>` also refreshes the installed presets, the constitution (when it is an unmodified kit copy) and the root files the kit wrote that the project did not change. See [Kit refresh](mas/initialization-contract.md#kit-refresh-specify-init---here---force-over-an-existing-project).
+
 ### What stays safe?
 
 These files are **never touched** by the manifest-aware integration/extension upgrade path:

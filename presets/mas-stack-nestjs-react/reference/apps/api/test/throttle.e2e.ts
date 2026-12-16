@@ -16,6 +16,7 @@ describe("throttler", () => {
   let app: Awaited<ReturnType<typeof NestFactory.create>>;
   beforeAll(async () => {
     process.env["LOGIN_THROTTLE_LIMIT"] = "2";
+    process.env["LOGIN_IP_THROTTLE_LIMIT"] = "1000";
     app = await NestFactory.create(AppModule, { logger: ["error"], abortOnError: false });
     app.setGlobalPrefix("api");
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
@@ -51,5 +52,45 @@ describe("throttler", () => {
     expect(rounds.filter((row) => row.isBlocked)).toHaveLength(15);
     const left = await prisma.$queryRaw<{ hits: number }[]>`SELECT hits FROM rate_limit_buckets WHERE key = ${key}`;
     expect(left[0]?.hits).toBe(20);
+  });
+});
+
+describe("credentials throttler", () => {
+  let app: Awaited<ReturnType<typeof NestFactory.create>>;
+  beforeAll(async () => {
+    process.env["LOGIN_THROTTLE_LIMIT"] = "1000";
+    process.env["LOGIN_IP_THROTTLE_LIMIT"] = "2";
+    app = await NestFactory.create(AppModule, { logger: ["error"], abortOnError: false });
+    app.setGlobalPrefix("api");
+    app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
+    app.use(cookieParser());
+    await app.init();
+    await app.get(PrismaService).$executeRaw`DELETE FROM rate_limit_buckets`;
+  });
+  afterAll(async () => {
+    process.env["LOGIN_IP_THROTTLE_LIMIT"] = "1000";
+    await app.get(PrismaService).$executeRaw`DELETE FROM rate_limit_buckets`;
+    await app.close();
+  });
+
+  it("limits POST /auth/login per IP on its own throttler, without touching other routes", async () => {
+    const value: unknown = app.getHttpServer();
+    if (typeof value !== "object" || value === null) {
+      throw new Error("HTTP server missing");
+    }
+    const agent = request(value as Parameters<typeof request>[0]);
+    const emails = ["ip-a@infra.test", "ip-b@infra.test", "ip-c@infra.test"];
+    const statuses: number[] = [];
+    for (const email of emails) {
+      statuses.push((await agent.post(loginPath).send({ email, password: throttlePassword })).status);
+    }
+    // Different accounts: the per-account lockout does not explain the 429.
+    expect(statuses).toEqual([401, 401, 429]);
+    for (let i = 0; i < 3; i += 1) {
+      expect((await agent.get("/api/v1/health")).status).toBe(200);
+    }
+    const prisma = app.get(PrismaService);
+    const rows = await prisma.$queryRaw<{ key: string }[]>`SELECT key FROM rate_limit_buckets WHERE key LIKE 'credentials:%'`;
+    expect(rows).toHaveLength(1);
   });
 });

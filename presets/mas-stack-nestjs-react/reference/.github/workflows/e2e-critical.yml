@@ -10,6 +10,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    branches: [testing, master, main]
 
 jobs:
   e2e-shard:
@@ -19,6 +20,31 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/2", "2/2"]
+    # Every spec tagged @critical under apps/web/e2e/ runs here (not only
+    # e2e/critical/), against the same servers as the full suite, so it needs the
+    # e2e database (B5). CI-only placeholder secrets.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+      SEED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e
+      JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+      CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
+      COOKIE_SECURE: "false"
+      LOGIN_THROTTLE_LIMIT: "1000"
+      LOGIN_IP_THROTTLE_LIMIT: "1000"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,12 +61,13 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: Caché de Playwright
@@ -50,22 +77,88 @@ jobs:
           key: playwright-${{ hashFiles('pnpm-lock.yaml') }}-chromium
 
       - name: Critical tag gate
+        id: tag
         if: matrix.shard == '1/2'
-        run: node scripts/check-critical-e2e.mjs
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Existen specs @critical" "Agrega un spec @critical por cada feature." -- node scripts/check-critical-e2e.mjs
+
+      - name: e2e database (migrate deploy, seed)
+        id: db
+        env:
+          PGPASSWORD: postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE e2e'
+          pnpm db:generate
+          out="$(DATABASE_URL="$SEED_DATABASE_URL" pnpm --filter @demo/api exec prisma migrate deploy 2>&1)"
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -q "No migration found"; then
+            echo "migrate deploy did not see prisma/migrations" >&2
+            exit 1
+          fi
+          pnpm db:seed
 
       - name: Install Chromium
-        run: pnpm --filter @demo/web exec playwright install chromium
+        id: chromium
+        run: pnpm --filter @demo/web exec playwright install --with-deps chromium
 
       - name: Critical specs
+        id: specs
         run: pnpm --filter @demo/web exec playwright test --config playwright.critical.config.ts --grep @critical --shard=${{ matrix.shard }}
         # retries: 2 when CI is set, in playwright.critical.config.ts
         env:
           CI: "true"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚨 e2e-critical (shard ${{ matrix.shard }}): flujos críticos en el navegador" \
+            --que "Ejecuta en un navegador real solo los specs de Playwright etiquetados como @critical (por ejemplo login o el flujo principal), repartidos en dos shards y con reintentos para filtrar falsos positivos." \
+            --porque "Son los flujos que, si se rompen, dejan el producto inutilizable; se prueban en cada PR de forma rápida." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "Existen specs @critical::${{ steps.tag.outcome }}::Cada feature de quality-gates.json necesita un spec de Playwright con la etiqueta @critical en apps/web/e2e/ (se revisa en el shard 1/2)." \
+            --paso "Base de datos e2e (migraciones y seed)::${{ steps.db.outcome }}::Revisa que las migraciones se apliquen desde cero y que el seed funcione." \
+            --paso "~Instalación de Chromium (Playwright)::${{ steps.chromium.outcome }}::Suele ser un problema de red: vuelve a lanzar el job." \
+            --paso "Specs críticos (Playwright)::${{ steps.specs.outcome }}::Abre el log para ver el spec que falla y reprodúcelo en local con pnpm --filter @demo/web exec playwright test --grep @critical."
+          exit 0
 
   e2e-critical:
     needs: [e2e-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Script del resumen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .specify/scripts/bash/ci-summary.sh
+            .specify/presets/mas-core/scripts/bash/ci-summary.sh
+          sparse-checkout-cone-mode: false
+
       - name: Juntar shards
+        id: join
         run: test "${{ needs.e2e-shard.result }}" = "success"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🚨 e2e-critical: resultado de los shards" \
+            --que "Es el check obligatorio de los flujos críticos: queda en verde solo si los dos shards de specs con la etiqueta critical pasaron." \
+            --porque "Un solo check resume los shards, así la protección de rama no depende de cuántos haya." \
+            --paso "Resultado de los shards e2e-critical::${{ steps.join.outcome }}::Abre el shard que falló: su resumen dice qué paso y qué spec falló."
+          exit 0

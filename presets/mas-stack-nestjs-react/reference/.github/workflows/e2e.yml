@@ -1,0 +1,163 @@
+name: e2e
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [testing, master, main]
+
+# Constitution (nestjs-react, CI gates): a clean Postgres, `prisma generate`,
+# `prisma migrate deploy` (fails on "No migration found"), seed, the real API
+# process (`node dist/main.js`) answering 200 on /api/v1/health, `pnpm test:e2e:api`,
+# the MCP e2e, and Playwright (screenshot, video and trace off; nothing uploaded).
+# The secrets below are CI-only placeholders for a throwaway database.
+
+jobs:
+  e2e-full:
+    # Draft PRs skip the full e2e (CI minutes); it starts on ready_for_review.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+      SEED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e
+      JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+      CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
+      COOKIE_SECURE: "false"
+      LOGIN_THROTTLE_LIMIT: "1000"
+      LOGIN_IP_THROTTLE_LIMIT: "1000"
+      MCP_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Enable Corepack without writing to /usr
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install
+        id: install
+        run: pnpm install --frozen-lockfile
+
+      - name: Create databases
+        id: dbs
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE app'
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE e2e'
+
+      - name: Generate, migrate a clean database, seed
+        id: migrate
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm db:generate
+          for url in "$DATABASE_URL" "$SEED_DATABASE_URL"; do
+            out="$(DATABASE_URL="$url" pnpm --filter @demo/api exec prisma migrate deploy 2>&1)"
+            printf '%s\n' "$out"
+            if printf '%s\n' "$out" | grep -q "No migration found"; then
+              echo "migrate deploy did not see prisma/migrations" >&2
+              exit 1
+            fi
+          done
+          pnpm db:seed
+
+      - name: Real API process answers /api/v1/health with 200
+        id: health
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @demo/contracts build
+          pnpm --filter @demo/api build
+          DATABASE_URL="$SEED_DATABASE_URL" PORT=3999 node apps/api/dist/main.js &
+          api_pid=$!
+          trap 'kill "$api_pid" >/dev/null 2>&1 || true' EXIT
+          code=000
+          for _ in $(seq 1 40); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/api/v1/health || true)"
+            [ "$code" = 200 ] && break
+            kill -0 "$api_pid" 2>/dev/null || break
+            sleep 1
+          done
+          echo "GET /api/v1/health -> HTTP ${code}"
+          test "$code" = 200
+
+      - name: API e2e (supertest against Postgres)
+        id: apie2e
+        env:
+          # vitest would add its own report to the job summary; ci-summary.sh writes the only block.
+          GITHUB_STEP_SUMMARY: /dev/null
+        run: pnpm test:e2e:api
+
+      - name: MCP e2e
+        id: mcp
+        env:
+          # vitest would add its own report to the job summary; ci-summary.sh writes the only block.
+          GITHUB_STEP_SUMMARY: /dev/null
+        run: pnpm test:e2e:mcp
+
+      - name: Playwright (screenshot, video, trace off)
+        id: pw
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @demo/web exec playwright install --with-deps chromium
+          pnpm --filter @demo/web exec node ../../scripts/ensure-playwright.mjs
+          pnpm test:e2e:web
+        env:
+          CI: "true"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🧪 e2e: pruebas de extremo a extremo" \
+            --que "Levanta una base Postgres limpia, aplica las migraciones, siembra datos, arranca el API real y ejecuta las pruebas e2e del API, del MCP y del navegador (Playwright)." \
+            --porque "Prueba el sistema completo tal como corre en producción: atrapa fallos de integración que las pruebas unitarias no ven (migraciones rotas, rutas, cookies, login)." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "~Creación de las bases de datos::${{ steps.dbs.outcome }}::Es un problema del servicio Postgres del job: vuelve a lanzarlo." \
+            --paso "Prisma generate, migraciones sobre base limpia y seed::${{ steps.migrate.outcome }}::Revisa que prisma/migrations esté commiteado y que cada migración se aplique desde cero; corrige el seed si falla." \
+            --paso "API real responde 200 en /api/v1/health::${{ steps.health.outcome }}::El API no arranca: revisa las variables de entorno requeridas y el error de arranque en el log." \
+            --paso "Pruebas e2e del API (supertest)::${{ steps.apie2e.outcome }}::Abre el log para ver la prueba que falla (test:e2e:api) y reprodúcela en local con la misma base." \
+            --paso "Pruebas e2e del MCP::${{ steps.mcp.outcome }}::Abre el log para ver la prueba que falla (test:e2e:mcp)." \
+            --paso "Pruebas de navegador (Playwright)::${{ steps.pw.outcome }}::Abre el log para ver el spec que falla (test:e2e:web) y reprodúcelo en local con pnpm test:e2e:web."
+          exit 0

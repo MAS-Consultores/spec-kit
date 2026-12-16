@@ -1,0 +1,18 @@
+# Larastan gate (check-static.sh, static_gates: larastan). MAS minimum: level 6.
+# phpstan-baseline.neon lists inherited code only and may only shrink; new code
+# is fixed, never baselined (the gate fails when a change adds baseline entries).
+# Regenerate the baseline only to remove entries:
+#   vendor/bin/phpstan analyse --generate-baseline phpstan-baseline.neon
+includes:
+    - vendor/larastan/larastan/extension.neon
+    - phpstan-baseline.neon
+
+parameters:
+    level: 6
+    paths:
+        - app
+        - bootstrap/app.php
+        - config
+        - database
+        - routes
+    tmpDir: storage/framework/cache/phpstan

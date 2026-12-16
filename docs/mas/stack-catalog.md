@@ -556,7 +556,7 @@ OpenAPI.
 
 **Error Handling:**
 
-- Global exception filter for consistent RFC 9457 responses.
+- Global exception filter for consistent `{ code, message, requestId }` responses.
 - Throw NestJS HTTP exceptions from services; filter converts them.
 - Handle async errors properly: always `await` async operations.
 - Never swallow errors silently; log with context before converting to user-safe messages.

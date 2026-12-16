@@ -298,6 +298,9 @@ importers:
       cookie-parser:
         specifier: 1.4.7
         version: 1.4.7
+      csrf-csrf:
+        specifier: 4.1.0
+        version: 4.1.0
       file-type:
         specifier: 22.3.0
         version: 22.3.0(supports-color@7.2.0)
@@ -3879,6 +3882,9 @@ packages:
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
+
+  csrf-csrf@4.1.0:
+    resolution: {integrity: sha512-hqnuSC2OEHXdFA9cbtRD2arM8VfjUGn4gnlsOWOhbUCkhhBS0PJTvGBQN9OCbVCvW6tLsshmjL9yovAP+hJXmg==}
 
   css-declaration-sorter@7.4.0:
     resolution: {integrity: sha512-LTuzjPoyA2vMGKKcaOqKSp7Ub2eGrNfKiZH4LpezxpNrsICGCSFvsQOI29psISxNZtaXibkC2CXzrQ5enMeGGw==}
@@ -11012,6 +11018,10 @@ snapshots:
       path-key: 3.1.1
       shebang-command: 2.0.0
       which: 2.0.2
+
+  csrf-csrf@4.1.0:
+    dependencies:
+      http-errors: 2.0.1
 
   css-declaration-sorter@7.4.0(postcss@8.5.32):
     dependencies:

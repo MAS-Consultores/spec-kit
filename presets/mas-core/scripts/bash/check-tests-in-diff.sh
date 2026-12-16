@@ -26,6 +26,8 @@ prod=0
 tests=0
 while IFS="$(printf '\t')" read -r added _deleted path; do
   [ -n "${path:-}" ] || continue
+  # archivos binarios: git numstat da "-" en vez de un número; cuentan como 0 líneas
+  case "$added" in ''|*[!0-9]*) added=0 ;; esac
   excluded=0
   for rule in $excludes; do
     if hygiene_excluded "$path" "$rule"; then

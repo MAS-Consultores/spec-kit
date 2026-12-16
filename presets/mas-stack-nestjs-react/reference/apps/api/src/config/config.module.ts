@@ -18,6 +18,4 @@ import { readAppEnv } from "./env.js";
   ],
   exports: [ConfigService],
 })
-export class AppConfigModule {
-  readonly label = "config";
-}
+export class AppConfigModule {}

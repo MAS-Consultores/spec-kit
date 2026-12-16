@@ -25,7 +25,10 @@ def test_d18_01_mutation_stays_on_the_critical_diff() -> None:
     result = _run("check-mutation.mjs", "--self-test")
     assert result.returncode == 0, result.stderr
     gates = json.loads((REFERENCE / "quality-gates.json").read_text(encoding="utf-8"))
-    assert gates["mutation"]["modules"] == ["nomina", "permisos", "auth"]
+    assert gates["mutation"]["modules"] == ["auth"]
+    # Every module the gate names must exist in the skeleton; a placeholder module mutates nothing.
+    for module in gates["mutation"]["modules"]:
+        assert (REFERENCE / gates["mutation"]["paths"][module]).is_dir(), module
     assert gates["mutation"]["threshold"] >= 1
 
 
@@ -51,6 +54,7 @@ def test_d18_05_ci_runs_audit_and_semgrep() -> None:
     workflow = (REFERENCE / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
     assert "pnpm audit --audit-level=high" in workflow
     assert "semgrep scan" in workflow
+    assert 'check-security.sh" --skip gitleaks' in workflow
     assert (REFERENCE / ".semgrep.yml").is_file()
 
 

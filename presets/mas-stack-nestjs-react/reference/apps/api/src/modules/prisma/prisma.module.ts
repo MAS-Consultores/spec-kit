@@ -5,6 +5,4 @@ import { PrismaService } from "./prisma.service.js";
   providers: [PrismaService],
   exports: [PrismaService],
 })
-export class PrismaModule {
-  readonly label = "prisma";
-}
+export class PrismaModule {}

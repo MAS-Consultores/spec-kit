@@ -1,13 +1,26 @@
 title = "MAS hygiene"
 
+# Used by .specify/scripts/*/check-security when the project has no
+# .gitleaks.toml of its own. Allowlist only paths that never hold production
+# secrets: test fixtures, example env files, and code the project does not own
+# (kit copies, installed dependencies, vendored Moodle core). A real secret in
+# application code or config is never allowlisted; mark a single justified
+# line with "gitleaks:allow" instead.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Fixtures are not production secrets"
+description = "Fixtures, examples, and third-party code are not production secrets"
 paths = [
-  '''Test/Fixture''',
-  '''tests/fixtures''',
-  '''(.*)\.spec\.ts''',
-  '''(.*)\.test\.ts''',
+  '''(^|/)Test/Fixture/''',
+  '''(^|/)tests/fixtures/''',
+  '''(^|/)e2e/fixtures/''',
+  '''(^|/)lint-fixtures/''',
+  '''(.*)\.spec\.ts$''',
+  '''(.*)\.test\.ts$''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)\.specify/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)vendor/''',
+  '''(^|/)moodle-core/''',
 ]

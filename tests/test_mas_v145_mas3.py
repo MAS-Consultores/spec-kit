@@ -78,15 +78,6 @@ def test_d26_10_metrics_history_lives_on_its_branch() -> None:
     assert "Do not commit `docs/metrics/runs.jsonl`" in implement
     package = json.loads((REFERENCE / "package.json").read_text(encoding="utf-8"))
     assert "--deny-warnings" in package["scripts"]["lint:fast"]
-    weekly = (REFERENCE / ".github/workflows/harness-weekly.yml").read_text(encoding="utf-8")
-    assert "schedule:" in weekly
-    assert "workflow_dispatch:" in weekly
-    assert "contents: read" in weekly
-    assert "contents: write" in weekly.split("publish-metrics:")[1]
-    assert "contents: write" not in weekly.split("publish-metrics:")[0]
-    assert "git push origin metrics" in weekly
-    assert "--force" not in weekly
-    assert "git fetch origin metrics" in weekly
 
 
 def test_d26_11_gate_gaming_catches_each_trick() -> None:

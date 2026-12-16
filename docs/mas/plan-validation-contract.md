@@ -64,6 +64,12 @@ rerun or repair stack-aware initialization.
 - Role, authorization, privacy, validation, session, export, and audit surfaces
   are addressed where relevant.
 - High-risk patterns are either absent or explicitly documented as deviations.
+- The plan's **Security Controls** table (Constitution principle I) has one
+  row per entry point and per baseline control 1-9, each with its native
+  mechanism from `.specify/memory/stack.md` ("Controles de seguridad
+  nativos") and a denied-path test or an `N/A` reason. `PASS` is invalid
+  otherwise, and known security debt is listed in "Inherited problems left
+  untouched" with category `security`.
 
 ### Expected Artifact Coverage
 

@@ -1,4 +1,4 @@
-const MILLISECONDS_PER_SECOND = 1000;
+import type { Request } from "express";
 
 export interface AccessPayload {
   sub: string;
@@ -6,7 +6,11 @@ export interface AccessPayload {
   csrf: string;
   ver: number;
   iat?: number;
+  exp?: number;
 }
+
+/** HTTP request after the JWT guard: `user` is the verified access-token payload. */
+export type SessionRequest = Request & { user?: AccessPayload };
 
 export interface SessionStamp {
   tokenVersion: number;
@@ -23,43 +27,29 @@ export function businessScopes(
   return user.permissions.map((row) => row.permission.code);
 }
 
-/** Reject tokens from before a password change or an older token version. */
-export function accessTokenStillValid(user: SessionStamp, payload: AccessPayload): boolean {
-  if (payload.ver !== user.tokenVersion) {
-    return false;
-  }
-  if (user.passwordChangedAt !== null) {
-    const issuedMs = typeof payload.iat === "number" ? payload.iat * MILLISECONDS_PER_SECOND : 0;
-    if (issuedMs <= user.passwordChangedAt.getTime()) {
-      return false;
-    }
-  }
-  return true;
-}
+const MILLISECONDS_PER_SECOND = 1000;
 
-/** Path only. A query or fragment that mentions a bypass must not count. */
-function requestPath(url: string): string {
-  const withoutHash = url.split("#")[0] ?? "";
-  return withoutHash.split("?")[0] ?? "";
-}
-
-export function isMcpTransport(url: string): boolean {
-  const segments = requestPath(url).split("/").filter((segment) => segment.length > 0);
-  return segments.includes("mcp");
-}
-
-export function restrictedSessionAllows(url: string): boolean {
-  return /\/auth\/(?:me|logout|password)\/?$/.test(requestPath(url));
-}
-
-/** Refresh tokens carry `iat`, not the access-token version claim. */
-export function refreshIssuedAfterPasswordChange(
-  user: SessionStamp,
-  issuedAtSeconds: number | undefined,
-): boolean {
+/**
+ * JWT `iat` has whole seconds, so a token from the second of the change counts as issued after it.
+ * Tokens issued earlier in that second are still refused: the change increments `tokenVersion`
+ * (access tokens) and revokes every refresh token row.
+ */
+function issuedAfterChange(user: SessionStamp, issuedAtSeconds: number | undefined): boolean {
   if (user.passwordChangedAt === null) {
     return true;
   }
-  const issuedMs = typeof issuedAtSeconds === "number" ? issuedAtSeconds * MILLISECONDS_PER_SECOND : 0;
-  return issuedMs > user.passwordChangedAt.getTime();
+  if (typeof issuedAtSeconds !== "number") {
+    return false;
+  }
+  return issuedAtSeconds >= Math.floor(user.passwordChangedAt.getTime() / MILLISECONDS_PER_SECOND);
+}
+
+/** Reject tokens from before a password change or an older token version. */
+export function accessTokenStillValid(user: SessionStamp, payload: AccessPayload): boolean {
+  return payload.ver === user.tokenVersion && issuedAfterChange(user, payload.iat);
+}
+
+/** Refresh tokens carry `iat`, not the access-token version claim; their rows are revoked at the change. */
+export function refreshIssuedAfterPasswordChange(user: SessionStamp, issuedAtSeconds: number | undefined): boolean {
+  return issuedAfterChange(user, issuedAtSeconds);
 }

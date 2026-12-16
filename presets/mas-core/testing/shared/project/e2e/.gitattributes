@@ -1,0 +1,2 @@
+# El kit corre en runners Linux: LF aunque el checkout sea en Windows.
+* text=auto eol=lf

@@ -1,0 +1,121 @@
+# MAS security rules for Laravel + Inertia + React. ERROR blocks the security gate.
+# Constitution principle I and .specify/memory/stack.md ("Controles de seguridad nativos").
+# A deliberate exception carries `// nosemgrep: <rule-id> -- <reason>` on the line.
+rules:
+  - id: mas-laravel-raw-sql-concat
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Raw SQL built by concatenation or interpolation. Use bindings
+      (`whereRaw('x = ?', [$v])`, query builder) instead (principle I control 3).
+    paths:
+      exclude: ["tests/", "database/migrations/"]
+    patterns:
+      - pattern-either:
+          - pattern: $Q->$R($A . $B, ...)
+          - pattern: $Q->$R("...$X...", ...)
+      - metavariable-regex:
+          metavariable: $R
+          regex: ^(whereRaw|orWhereRaw|selectRaw|orderByRaw|havingRaw|groupByRaw|fromRaw)$
+  - id: mas-laravel-db-facade-concat
+    languages: [php]
+    severity: ERROR
+    message: Raw SQL built by concatenation or interpolation. Use bindings (principle I control 3).
+    paths:
+      exclude: ["tests/", "database/migrations/"]
+    patterns:
+      - pattern-either:
+          - pattern: DB::$M($A . $B, ...)
+          - pattern: DB::$M("...$X...", ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(raw|select|statement|unprepared|insert|update|delete)$
+  - id: mas-laravel-blade-unescaped
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      `{!! !!}` prints raw HTML. Use `{{ }}`; raw output needs a sanitized source and
+      a reason in the plan (principle I control 4).
+    paths:
+      include: ["*.blade.php"]
+    pattern-regex: \{!!
+  - id: mas-laravel-env-outside-config
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Read configuration with config(); call env() only in config/*.php, so cached
+      config and secrets work (principle I control 5).
+    paths:
+      exclude: ["config/", "tests/", "*.blade.php"]
+    pattern: env(...)
+  - id: mas-laravel-mass-assignment-request-all
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Mass assignment from the whole request. Validate with a FormRequest and pass
+      `$request->validated()` (principle I control 3).
+    paths:
+      exclude: ["tests/"]
+    pattern-either:
+      - pattern: $M::create($REQ->all())
+      - pattern: $M::create(request()->all())
+      - pattern: $X->fill($REQ->all())
+      - pattern: $X->update($REQ->all())
+      - pattern: $M::create($REQ->input())
+      - pattern: $X->forceFill($REQ->all())
+  - id: mas-laravel-model-without-fillable
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Eloquent model without an explicit `$fillable` list (or with `$guarded = []`).
+      Declare the assignable fields (principle I control 3).
+    paths:
+      include: ["app/Models/"]
+    pattern-either:
+      - pattern: |
+          class $C extends $B { ... protected $guarded = []; ... }
+      - patterns:
+          - pattern: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(Model|Authenticatable|Pivot)$
+          - pattern-not: |
+              class $C extends $BASE { ... protected $fillable = $F; ... }
+  # Deny by default (principle I control 1): bootstrap/app.php appends the `auth`
+  # middleware to the whole `web` group, and each public route opts out with
+  # ->withoutMiddleware('auth') plus a same-line `// public: <reason>` comment.
+  - id: mas-laravel-route-without-auth
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      bootstrap/app.php does not append `auth` to the `web` group, so a new route is
+      public unless someone remembers a group. Add
+      `$middleware->web(append: [..., 'auth'])` in withMiddleware() and open each
+      public route with ->withoutMiddleware('auth') // public: <reason>
+      (principle I control 1).
+    paths:
+      include: ["bootstrap/app.php"]
+    patterns:
+      - pattern-regex: (?s)\A(?=.*withRouting\()(?!.*(->web\([^;]*append:\s*\[[^\]]*(['"]auth(:[\w,]+)?['"]|Authenticate::class)|appendToGroup\(\s*['"]web['"]\s*,\s*\[?[^;]*(['"]auth(:[\w,]+)?['"]|Authenticate::class))).{1,5}
+  - id: mas-laravel-public-route-without-reason
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A route opts out of the global `auth` middleware without a reason. Write the
+      reason on the same line: ->withoutMiddleware('auth') // public: <reason>,
+      and list the route in the plan's Security Controls table (principle I control 1).
+    paths:
+      include: ["routes/"]
+    patterns:
+      - pattern-regex: (?m)^(?![^\n]*//\s*public:\s*\S)[^\n]*(->|::)withoutMiddleware\(\s*\[?[^)\n]*(['"]auth['"]|Authenticate::class)
+  - id: mas-laravel-public-route-review
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      Public route (opts out of `auth`). Review that it must be public and that it
+      exposes no data or state change beyond its purpose.
+    paths:
+      include: ["routes/"]
+    patterns:
+      - pattern-regex: (?m)^[^\n]*(->|::)withoutMiddleware\(\s*\[?[^)\n]*(['"]auth['"]|Authenticate::class)[^\n]*

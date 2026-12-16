@@ -149,6 +149,29 @@ def detect_installed_integration(project_path: Path) -> tuple[str | None, tuple[
     if len(found) > 1:
         return None, tuple(sorted(found))
     return None, ()
+def explicit_default_init_integration() -> str | None:
+    """Return the integration named by ``SPECKIT_INTEGRATION_DEFAULT``, if valid.
+
+    Unlike :func:`resolve_default_init_integration`, there is no hardcoded
+    fallback: ``specify init`` in a non-interactive session needs an explicit
+    choice (``--integration`` or this variable), so a missing or invalid value
+    returns ``None``.
+    """
+    override = (os.environ.get(DEFAULT_INIT_INTEGRATION_ENV_VAR) or "").strip()
+    if override and override in AGENT_CONFIG:
+        return override
+    return None
+
+
+def missing_integration_message() -> str:
+    """Error text for a non-interactive ``specify init`` without an integration."""
+    choices = ", ".join(sorted(AGENT_CONFIG.keys()))
+    return (
+        "--integration is required when specify init cannot prompt (no TTY or "
+        f"--non-interactive). Choose one of: {choices}. "
+        "Example: specify init my-project --integration codex --stack <stack-id>. "
+        f"You can also set {DEFAULT_INIT_INTEGRATION_ENV_VAR}=<integration>."
+    )
 
 
 SCRIPT_TYPE_CHOICES: dict[str, str] = {

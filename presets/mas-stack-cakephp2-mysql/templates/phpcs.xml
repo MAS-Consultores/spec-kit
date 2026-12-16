@@ -1,0 +1,129 @@
+<?xml version="1.0"?>
+<!--
+  MAS phpcs ruleset for cakephp2-mysql (check-static.sh, gate "phpcs").
+  Why not plain PSR-12: CakePHP 2 code uses tabs, opening braces on the same
+  line, no namespaces and "_" for protected members, so PSR-12 would flag almost
+  every line of the framework's own conventions and the gate would be switched
+  off. Why not the CakePHP standard: cakephp/cakephp-codesniffer 5.x targets
+  CakePHP 4/5 (namespaces, PHP 8.1 types), and the 1.x line for CakePHP 2 needs
+  phpcs 1.x/2.x and is unmaintained. So: PSR-12's language-level rules that do
+  not fight CakePHP 2 (lowercase keywords and constants, visibility, one
+  statement per line, elseif, no closing tag, Unix line endings) plus the CakePHP
+  2 conventions written as phpcs 3 sniffs (tabs, K&R braces, camelCase methods
+  allowing the "_" prefix, PascalCase classes, UPPER_CASE constants).
+  The gate measures only the lines a change adds, errors and warnings. PHPMD
+  (.specify/templates/phpmd.xml) owns size and complexity; phpcs owns format,
+  naming and forbidden constructs. Views (.ctp) are templates: PHPMD measures
+  them, phpcs does not. A project override goes in phpcs.xml.dist at the root.
+-->
+<ruleset name="MAS-CakePHP2">
+    <description>CakePHP 2 conventions plus the compatible PSR-12 rules, for clean code.</description>
+    <arg name="extensions" value="php"/>
+    <arg name="tab-width" value="4"/>
+    <exclude-pattern>*/app/Vendor/*</exclude-pattern>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
+    <exclude-pattern>*/lib/Cake/*</exclude-pattern>
+    <exclude-pattern>*/app/tmp/*</exclude-pattern>
+    <exclude-pattern>*/app/webroot/*</exclude-pattern>
+    <exclude-pattern>*/app/Config/Schema/*</exclude-pattern>
+    <exclude-pattern>*/app/Console/cake.php</exclude-pattern>
+    <exclude-pattern>*/app/index.php</exclude-pattern>
+    <exclude-pattern>*/node_modules/*</exclude-pattern>
+    <exclude-pattern>*/.specify/*</exclude-pattern>
+    <!-- Testing-kit CI scripts (.github/) are kit-owned tooling, not application code. -->
+    <exclude-pattern>*/.github/*</exclude-pattern>
+
+    <!-- Files -->
+    <rule ref="Generic.Files.ByteOrderMark"/>
+    <rule ref="Generic.Files.LineEndings"/>
+    <rule ref="PSR2.Files.EndFileNewline"/>
+    <rule ref="PSR2.Files.ClosingTag"/>
+    <rule ref="Generic.Files.LineLength">
+        <properties>
+            <property name="lineLimit" value="120"/>
+            <property name="absoluteLineLimit" value="160"/>
+        </properties>
+    </rule>
+    <rule ref="Squiz.WhiteSpace.SuperfluousWhitespace"/>
+
+    <!-- CakePHP 2: tabs, K&R braces -->
+    <rule ref="Generic.WhiteSpace.DisallowSpaceIndent"/>
+    <rule ref="Generic.WhiteSpace.ScopeIndent">
+        <properties>
+            <property name="indent" value="4"/>
+            <property name="tabIndent" value="true"/>
+            <!-- CakePHP 2 writes method docblocks at column 0 inside the class. -->
+            <property name="ignoreIndentationTokens" type="array">
+                <element value="T_COMMENT"/>
+                <element value="T_DOC_COMMENT_OPEN_TAG"/>
+            </property>
+        </properties>
+    </rule>
+    <rule ref="Generic.Classes.OpeningBraceSameLine"/>
+    <rule ref="Generic.Functions.OpeningFunctionBraceKernighanRitchie"/>
+    <rule ref="Squiz.WhiteSpace.ScopeClosingBrace"/>
+    <rule ref="Generic.ControlStructures.InlineControlStructure"/>
+    <rule ref="PSR2.ControlStructures.ElseIfDeclaration"/>
+    <rule ref="PSR2.ControlStructures.ControlStructureSpacing"/>
+    <rule ref="Squiz.ControlStructures.ForEachLoopDeclaration"/>
+    <rule ref="Generic.Functions.FunctionCallArgumentSpacing"/>
+    <rule ref="Squiz.Functions.FunctionDeclarationArgumentSpacing">
+        <properties>
+            <property name="equalsSpacing" value="1"/>
+        </properties>
+    </rule>
+
+    <!-- PSR-12 language-level rules -->
+    <rule ref="Generic.PHP.LowerCaseKeyword"/>
+    <rule ref="Generic.PHP.LowerCaseConstant"/>
+    <rule ref="Generic.PHP.LowerCaseType"/>
+    <rule ref="Squiz.Scope.MethodScope"/>
+    <rule ref="PSR2.Classes.PropertyDeclaration">
+        <exclude name="PSR2.Classes.PropertyDeclaration.Underscore"/>
+    </rule>
+    <rule ref="Generic.Formatting.DisallowMultipleStatements"/>
+    <!-- CakePHP 2: "(int)$value", no space after the cast. -->
+    <rule ref="Generic.Formatting.SpaceAfterCast">
+        <properties>
+            <property name="spacing" value="0"/>
+        </properties>
+    </rule>
+    <rule ref="PSR12.Operators.OperatorSpacing"/>
+
+    <!-- Naming (CakePHP 2) -->
+    <rule ref="Squiz.Classes.ValidClassName"/>
+    <rule ref="PSR1.Methods.CamelCapsMethodName"/>
+    <rule ref="Generic.NamingConventions.UpperCaseConstantName"/>
+    <rule ref="Generic.NamingConventions.ConstructorName"/>
+
+    <!-- Clean code and safety -->
+    <rule ref="Generic.CodeAnalysis.EmptyStatement"/>
+    <rule ref="Generic.CodeAnalysis.UnconditionalIfStatement"/>
+    <rule ref="Generic.CodeAnalysis.UselessOverridingMethod"/>
+    <rule ref="Generic.PHP.DeprecatedFunctions"/>
+    <rule ref="Generic.PHP.NoSilencedErrors"/>
+    <rule ref="Generic.PHP.BacktickOperator"/>
+    <rule ref="Squiz.PHP.Eval"/>
+    <rule ref="Generic.PHP.ForbiddenFunctions">
+        <properties>
+            <property name="forbiddenFunctions" type="array">
+                <element key="debug" value="null"/>
+                <element key="pr" value="null"/>
+                <element key="var_dump" value="null"/>
+                <element key="var_export" value="null"/>
+                <element key="print_r" value="null"/>
+                <element key="error_log" value="CakeLog::write"/>
+                <element key="phpinfo" value="null"/>
+                <element key="sizeof" value="count"/>
+                <element key="extract" value="null"/>
+                <element key="unserialize" value="json_decode"/>
+            </property>
+        </properties>
+    </rule>
+    <rule ref="Generic.Metrics.NestingLevel">
+        <properties>
+            <property name="nestingLevel" value="4"/>
+            <property name="absoluteNestingLevel" value="5"/>
+        </properties>
+    </rule>
+</ruleset>

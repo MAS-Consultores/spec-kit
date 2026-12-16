@@ -19,6 +19,4 @@ import { pinoHttpOptions } from "./pino-options.js";
     }),
   ],
 })
-export class LoggingModule {
-  readonly label = "logging";
-}
+export class LoggingModule {}

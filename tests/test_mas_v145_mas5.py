@@ -12,7 +12,6 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 REFERENCE = REPO / "presets" / "mas-stack-nestjs-react" / "reference"
 WORKFLOWS = REFERENCE / ".github" / "workflows"
-PUBLISH = {"harness-weekly.yml"}
 
 
 def _load(name: str) -> tuple[dict, str]:
@@ -28,14 +27,11 @@ def _trigger(document: dict) -> dict:
 
 def test_d28_01_concurrency_cancels_except_publish() -> None:
     names = sorted(path.name for path in WORKFLOWS.glob("*.yml"))
-    assert "harness-weekly.yml" in names
+    assert "harness-weekly.yml" not in names
     assert "ci.yml" in names
     for name in names:
         document, text = _load(name)
-        if name in PUBLISH:
-            assert "publish-metrics:" in text
-            assert "cancel-in-progress" not in text
-            continue
+        assert "publish-metrics:" not in text
         concurrency = document["concurrency"]
         assert concurrency["cancel-in-progress"] is True
         assert "github.workflow" in concurrency["group"]
@@ -75,19 +71,21 @@ def test_d28_03_cheap_gates_share_one_job_and_one_install() -> None:
         assert "workflow_dispatch" in trigger
 
 
-def test_d28_05_docs_skip_and_push_is_light_and_pnpm_is_cached() -> None:
+def test_d28_05_docs_skip_and_pnpm_is_cached() -> None:
     document, text = _load("ci.yml")
     assert "specs/" in text and "docs/" in text and r"\.md$" in text and r"\.mdx$" in text
     prepare = document["jobs"]["prepare"]
     setup = next(step for step in prepare["steps"] if str(step.get("uses", "")).startswith("actions/setup-node"))
     assert setup["with"]["cache"] == "pnpm"
     assert setup["with"]["node-version-file"] == ".nvmrc"
-    assert "github.event_name == 'push'" in document["jobs"]["post-merge"]["if"]
-    assert "github.event_name == 'schedule'" in document["jobs"]["post-merge"]["if"]
-    assert "github.event_name == 'pull_request'" in document["jobs"]["verify"]["if"]
+    # v1.4.5-mas.7: CI only runs on pull requests to testing, master and main (no push, no schedule).
+    assert "post-merge" not in document["jobs"]
+    assert "push" not in text.split("jobs:")[0] and "schedule" not in text.split("jobs:")[0]
+    assert "github.event_name == 'push'" not in text and "github.event_name == 'schedule'" not in text
+    assert document["jobs"]["verify"]["if"] == "always()"
     trigger = _trigger(document)
-    assert trigger["push"]["branches"] == ["testing", "main"]
-    assert "pull_request" in trigger
+    assert set(trigger) == {"pull_request"}
+    assert trigger["pull_request"]["branches"] == ["testing", "master", "main"]
 
 
 def test_d28_06_visual_is_not_a_pull_request_check() -> None:
@@ -95,7 +93,7 @@ def test_d28_06_visual_is_not_a_pull_request_check() -> None:
     trigger = _trigger(document)
     assert "pull_request" not in trigger
     assert "workflow_dispatch" in trigger
-    assert "schedule" in trigger
+    assert "schedule" not in trigger
     assert "screenshot" not in text
     assert "toHaveScreenshot" not in text
     assert "page.screenshot" not in text
@@ -120,7 +118,7 @@ def test_d28_11_affected_tests_shards_and_caches() -> None:
     assert "vitest run" in text and "--changed" in text and "--shard=" in text
     assert "github.base_ref" in text
     assert "origin/main" not in text.split("ci-test-plan")[0]
-    assert _trigger(document)["schedule"][0]["cron"] == "30 6 * * *"
+    assert "schedule" not in _trigger(document)
     assert document["jobs"]["unit"]["strategy"]["matrix"]["shard"] == ["1", "2"]
     assert document["jobs"]["verify"]["needs"] == ["prepare", "unit"]
     assert "CI_AFFECTED" in text
@@ -151,7 +149,9 @@ def test_d28_04_mutation_runs_only_for_mutable_diffs(tmp_path: Path) -> None:
     assert "check-mutation.mjs --run" in mutation["run"]
     assert mutation["if"] == "steps.mutable.outputs.run == 'true'"
     script = (REFERENCE / "scripts" / "check-mutation.mjs").read_text(encoding="utf-8")
-    assert "break: plan.threshold" in script
+    # The threshold does not drop: Stryker's own break is off and the script gates
+    # killed / (killed + survived + timeout) against the same plan.threshold.
+    assert "break: null" in script and "if (score < plan.threshold)" in script
     assert "incremental: true" in script or "incremental," in script
 
     repo = tmp_path / "repo"

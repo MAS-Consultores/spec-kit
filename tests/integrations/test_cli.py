@@ -100,7 +100,8 @@ class TestInitIntegrationFlag(IntegrationCatalogCliTestBase):
         shared_manifest = project / ".specify" / "integrations" / "speckit.manifest.json"
         assert shared_manifest.exists()
 
-    def test_noninteractive_init_defaults_to_copilot(self, tmp_path, monkeypatch):
+    def test_noninteractive_init_without_integration_fails(self, tmp_path, monkeypatch):
+        """MAS: without a TTY, init no longer picks copilot silently; it lists the options."""
         from typer.testing import CliRunner
         from specify_cli import app
         import specify_cli
@@ -109,6 +110,31 @@ class TestInitIntegrationFlag(IntegrationCatalogCliTestBase):
             raise AssertionError("non-interactive init should not open the integration picker")
 
         monkeypatch.setattr(specify_cli, "select_with_arrows", fail_select)
+        monkeypatch.delenv("SPECKIT_INTEGRATION_DEFAULT", raising=False)
+
+        runner = CliRunner()
+        project = tmp_path / "noninteractive"
+        result = runner.invoke(app, [
+            "init", str(project), "--script", "sh", "--ignore-agent-tools",
+            "--stack", "moodle5-plugin", "--skip-external-skills",
+        ], catch_exceptions=False)
+
+        output = " ".join(result.output.split())
+        assert result.exit_code == 1, result.output
+        assert "--integration is required" in output
+        assert "copilot" in output and "codex" in output
+        assert not (project / ".specify").exists()
+
+    def test_noninteractive_init_defaults_from_env_var(self, tmp_path, monkeypatch):
+        from typer.testing import CliRunner
+        from specify_cli import app
+        import specify_cli
+
+        def fail_select(*_args, **_kwargs):
+            raise AssertionError("non-interactive init should not open the integration picker")
+
+        monkeypatch.setattr(specify_cli, "select_with_arrows", fail_select)
+        monkeypatch.setenv("SPECKIT_INTEGRATION_DEFAULT", specify_cli.DEFAULT_INIT_INTEGRATION)
 
         runner = CliRunner()
         project = tmp_path / "noninteractive"
@@ -146,6 +172,7 @@ class TestInitIntegrationFlag(IntegrationCatalogCliTestBase):
             )
 
         monkeypatch.setattr(init_mod, "select_with_arrows", fail_select)
+        monkeypatch.setenv("SPECKIT_INTEGRATION_DEFAULT", specify_cli.DEFAULT_INIT_INTEGRATION)
 
         runner = CliRunner()
         project = tmp_path / "agent-pty"
