@@ -5,8 +5,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import mjml2html from "mjml";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const dir = join(root, "fixtures/email");
 const files = readdirSync(dir).filter((name) => name.endsWith(".mjml"));
 if (!files.includes("welcome.mjml") || !files.includes("broken.mjml")) {

@@ -39,6 +39,57 @@ is and runs the same `git merge --no-ff`. The script exits 1 when the working
 tree is dirty or when the merge does not create a merge commit. Do not use
 `--force` or reset.
 
+## Design and code quality before done
+
+Before marking the last task done, review the diff against Constitution VII,
+VIII, XII, and XIII and the plan's `Design & Code Quality` table. Fix every
+finding; do not defer it:
+
+- a homemade implementation where the stack has a native API (transliteration,
+  slugs, permissions, validation), or user-visible text outside the i18n API;
+- a business rule changed in one place while another copy (for example the
+  front end) keeps the old behavior;
+- production code that only tests call (delete it unless the current feature
+  needs it in production; do not invent a caller), or a parameter, flag,
+  branch, or export that exists only for tests;
+- a needed behavior deleted instead of moved to the native API, or code that
+  exists only to satisfy a lint rule (fix the lint configuration instead);
+- comments with bug history, `FR-xxx` references, or "used by
+  Behat/Playwright" in production code (that belongs in the commit message,
+  changelog, or spec). Tests may name the `FR-xxx` they cover; that is the
+  requirement mapping XIII asks for. History comments are wrong in tests too;
+- a fallback on invalid input (`?? ''`, `?: []`, a `catch` that returns a
+  default) that neither fails explicitly nor logs the cause, even when the
+  plan documents it, or a validation message that does not state the real
+  cause;
+- an inherited problem you saw and left untouched that is missing from the
+  plan's "Inherited problems left untouched" table.
+
+## Security before done
+
+Before marking the last task done, review the diff against Constitution I and
+the plan's `Security Controls` table. Fix every finding; do not defer it:
+
+- an entry point without authentication and a server-side authorization
+  check, or a public entry point that is not on the explicit allow-list;
+- a state-changing request without CSRF protection, or one reachable by GET
+  (logout included);
+- input used before boundary validation, or output rendered without the
+  stack's escaping;
+- a salt, key, password, token, or debug flag with a real value in committed
+  configuration;
+- a session or auth cookie without `HttpOnly` or `SameSite`, or, in
+  production, without `Secure` and the `__Host-` prefix (principle I
+  control 6);
+- a login or credential endpoint without throttling, or a platform-owned
+  login whose lockout setting is not enabled and tested;
+- an untouched existing entry point that fails control 1 and is missing from
+  the inherited problems table (list it; do not fix it in this feature);
+- a production error response that shows a trace, SQL, or a path, or a
+  security event (login failure, denial, throttling) that is not logged;
+- a Security Controls row without its passing denied-path test, or security
+  debt you saw that is missing from the inherited problems table.
+
 ## Pull request
 
 When the work is ready for review, recommend that the developer open a pull

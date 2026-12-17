@@ -74,6 +74,13 @@ create a parallel stack configuration system.
   stack-specific security guidance.
 - [Repository Grounding](repository-grounding.md): inspected upstream surfaces
   that Phase 2 will likely modify or rely on.
+- [Testing Kits](testing-kits.md): per-stack automated tests installed by
+  `specify init --stack`, their fixed rules, and the `mas-testing-config` skill.
+- [Clean-Code Gate](clean-code-gate.md): the mandatory PHPMD, ESLint, and jscpd
+  gate on the diff and the per-stack PHPMD rulesets.
+- [Security Gate](security-gate.md): Semgrep + gitleaks per stack.
+- [Mandatory Components](components.md): generated from the per-stack
+  `components.yml` registries; `check-components` verifies them in a project.
 
 ## Phase 2 Implementation Boundary
 

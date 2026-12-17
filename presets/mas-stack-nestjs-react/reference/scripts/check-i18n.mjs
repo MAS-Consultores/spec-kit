@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 function flatten(value, prefix, out) {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -73,7 +74,7 @@ export function auditLocales(localesDir, sourceDir) {
 }
 
 function fixtureRoot() {
-  return new URL("./i18n-fixtures/", import.meta.url).pathname;
+  return fileURLToPath(new URL("./i18n-fixtures/", import.meta.url));
 }
 
 function runFixtures() {
@@ -103,8 +104,8 @@ function runFixtures() {
   return failed;
 }
 
-const webSrc = new URL("../apps/web/src/", import.meta.url).pathname;
-const contractsSrc = new URL("../packages/contracts/src/", import.meta.url).pathname;
+const webSrc = fileURLToPath(new URL("../apps/web/src/", import.meta.url));
+const contractsSrc = fileURLToPath(new URL("../packages/contracts/src/", import.meta.url));
 const project = auditLocales(join(webSrc, "locales"), [webSrc, contractsSrc]);
 const template = readFileSync(new URL("../templates/i18n-login.spec.ts", import.meta.url), "utf8");
 if (!template.includes("RESPOND_MS") || template.includes("page.screenshot") || template.includes("toHaveScreenshot")) {

@@ -7,9 +7,10 @@
     ".dependency-cruiser.fixtures.cjs",
     "templates/**",
     "quality-gates.json",
-    "knip.product.json"
+    "knip.product.json",
+    "eslint.clean.config.mjs"
   ],
-  "ignoreDependencies": ["@tanstack/react-table", "zod", "@nestjs/testing", "@nestjs/schematics", "lint-staged", "@commitlint/cli", "@commitlint/config-conventional", "oxlint", "@stryker-mutator/core", "@stryker-mutator/vitest-runner", "size-limit", "@size-limit/file"],
+  "ignoreDependencies": ["@prisma/client", "@tanstack/react-table", "zod", "@nestjs/testing", "@nestjs/schematics", "lint-staged", "@commitlint/cli", "@commitlint/config-conventional", "oxlint", "@stryker-mutator/core", "@stryker-mutator/vitest-runner", "size-limit", "@size-limit/file"],
   "workspaces": {
     "apps/api": {
       "entry": [

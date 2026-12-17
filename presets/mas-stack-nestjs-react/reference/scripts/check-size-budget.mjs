@@ -1,6 +1,8 @@
 /**
  * Size budgets. An existing file over the line budget warns. A file that is
- * new in the diff and over the budget is an error. size-limit covers the
+ * new in the diff and over the budget is an error. A file that carries a justified
+ * `eslint-disable max-lines -- reason` (mas/require-disable-justification forces
+ * the reason) is a deliberate single-file harness and is exempt. size-limit covers the
  * initial web bundle when apps/web/dist exists; the config is always required.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -30,6 +32,12 @@ function lineCount(path) {
   return readFileSync(path, "utf8").split("\n").filter((line) => line.trim() && !line.trim().startsWith("//") && !line.trim().startsWith("*")).length;
 }
 
+const justifiedMaxLines = /eslint-disable[^\n]*\bmax-lines\b[^\n]*--\s*\S/;
+
+function hasJustifiedMaxLines(path) {
+  return justifiedMaxLines.test(readFileSync(path, "utf8"));
+}
+
 function changed(root, filter) {
   return changedSinceBase(root, filter);
 }
@@ -53,7 +61,7 @@ export function reviewSize(root) {
     const lines = lineCount(path);
     const moduleMatch = relativePath.match(/^apps\/api\/src\/modules\/([^/]+)\//);
     if (moduleMatch) moduleLines[moduleMatch[1]] = (moduleLines[moduleMatch[1]] ?? 0) + lines;
-    if (lines <= fileBudget) continue;
+    if (lines <= fileBudget || hasJustifiedMaxLines(path)) continue;
     if (added.has(relativePath)) errors.push(`${relativePath} tiene ${lines} líneas (tope ${fileBudget})`);
     else warnings.push(`${relativePath} tiene ${lines} líneas`);
   }
@@ -94,6 +102,16 @@ function selfTest() {
     const failed = reviewSize(root);
     if (!failed.errors.some((line) => line.includes("new.ts"))) {
       console.error("un archivo nuevo por encima del tope tiene que ser error");
+      process.exit(1);
+    }
+    writeFileSync(
+      join(dir, "justified.ts"),
+      "/* eslint-disable max-lines -- single-file harness */\nexport const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport const d = 4;\n",
+      "utf8",
+    );
+    execFileSync("git", ["add", "apps/api/src/modules/auth/justified.ts"], { cwd: root });
+    if (reviewSize(root).errors.some((line) => line.includes("justified.ts"))) {
+      console.error("un archivo con eslint-disable max-lines justificado no cuenta contra el tope");
       process.exit(1);
     }
     execFileSync("git", ["add", "."], { cwd: root });

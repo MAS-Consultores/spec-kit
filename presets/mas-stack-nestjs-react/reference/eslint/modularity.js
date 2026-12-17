@@ -27,7 +27,7 @@ const FETCH_PLACE =
   "fetch belongs in a feature hooks/ or api/ file. Shell and layout components receive actions through props. Feature components and route components do not call fetch.";
 
 const LAYOUT =
-  "Each Nest domain lives in apps/api/src/modules/<kebab-domain>/ with index.ts and <domain>.module.ts. Each web feature lives in apps/web/src/features/<kebab-feature>/ with index.ts. File names use the allowed suffixes (module, controller, service, repository, guard, strategy, decorators, interceptor, token, ability, permissions, spec).";
+  "Each Nest domain lives in apps/api/src/modules/<kebab-domain>/ with index.ts and <domain>.module.ts. Each web feature lives in apps/web/src/features/<kebab-feature>/ with index.ts. File names use the allowed suffixes (module, controller, service, repository, guard, strategy, decorators, interceptor, pipe, token, ability, permissions, spec).";
 
 const THIN_PRISMA =
   "Controllers delegate to a service. Do not import @prisma/client, PrismaService, or the Prisma module.";
@@ -41,7 +41,7 @@ const THIN_MATH =
   "Controllers delegate to a service. Do not calculate in the controller.";
 
 const ROLE =
-  "(?:module|controller|service|repository|guard|strategy|decorators|interceptor|token|ability|permissions|spec)";
+  "(?:module|controller|service|repository|guard|filter|strategy|decorators|interceptor|pipe|token|ability|permissions|spec)";
 const NEST_FILE = new RegExp(`^(?:index\\.ts|[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.${ROLE})+\\.ts)$`);
 const FEATURE_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:ts|tsx)$/;
 const DOMAIN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -71,6 +71,10 @@ function prismaImport(source) {
     source.includes("generated/prisma") ||
     source.includes("prisma.service")
   );
+}
+
+function isSpecFile(filename) {
+  return rel(filename).endsWith(".spec.ts");
 }
 
 function prismaAllowed(filename) {
@@ -168,6 +172,9 @@ export const modularityRules = {
       return {
         ImportDeclaration(node) {
           const source = node.source.value;
+          // A unit spec may import Prisma's runtime error classes (no client, no
+          // query) to prove that errors are mapped without leaking.
+          if (typeof source === "string" && isSpecFile(context.filename) && source.startsWith("@prisma/client/runtime/")) return;
           if (typeof source === "string" && prismaImport(source)) report(context, node, "banned");
         },
         NewExpression(node) {

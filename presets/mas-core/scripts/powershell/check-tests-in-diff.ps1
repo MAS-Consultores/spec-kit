@@ -41,7 +41,7 @@ foreach ($row in Get-Content -LiteralPath $Numstat) {
         $regex = '^' + [regex]::Escape($glob).Replace('\*', '.*') + '$'
         if ($path -match $regex) { $isTest = $true }
     }
-    if ($isTest) { $tests++ } else { $prod += [int]$parts[0] }
+    if ($isTest) { $tests++ } else { if ($parts[0] -match '^\d+$') { $prod += [int]$parts[0] } }
 }
 if ($prod -gt $threshold -and $tests -eq 0) {
     if ($harness) {

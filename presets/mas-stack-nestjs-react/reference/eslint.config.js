@@ -9,11 +9,12 @@ import sonarjs from "eslint-plugin-sonarjs";
 import tseslint from "typescript-eslint";
 import { restrictedImports } from "./eslint/package2-rules.js";
 import mas, { boundaryElements, boundaryRule, envAllowFiles } from "./eslint/mas-plugin.js";
+import { fileURLToPath } from "node:url";
 
 const oxlintOwnedOff =
   process.env[["HARNESS", "ESLINT", "FULL"].join("_")] === "1"
     ? []
-    : oxlint.buildFromOxlintConfigFile(new URL("./.oxlintrc.json", import.meta.url).pathname);
+    : oxlint.buildFromOxlintConfigFile(fileURLToPath(new URL("./.oxlintrc.json", import.meta.url)));
 
 export default tseslint.config(
   eslint.configs.recommended,
@@ -44,6 +45,8 @@ export default tseslint.config(
     },
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
+      // Nest modules are decorated classes with an empty body; do not force a dummy member.
+      "@typescript-eslint/no-extraneous-class": ["error", { allowWithDecorator: true }],
       "@typescript-eslint/no-unsafe-assignment": "error",
       "@typescript-eslint/no-unsafe-member-access": "error",
       "@typescript-eslint/no-unsafe-call": "error",
@@ -216,6 +219,9 @@ export default tseslint.config(
       "scripts/**",
       "templates/**",
       "eslint.config.js",
+      "eslint.clean.config.mjs",
+      // Root config outside every tsconfig: typed linting (the clean-code gate) cannot parse it.
+      "commitlint.config.mjs",
       "eslint/**",
       "**/*.cjs",
       ".specify/**",

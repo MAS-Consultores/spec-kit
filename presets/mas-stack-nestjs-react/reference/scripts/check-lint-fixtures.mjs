@@ -12,6 +12,7 @@ import { join } from "node:path";
 import sonarjs from "eslint-plugin-sonarjs";
 import mas, { boundaryElements, boundaryRule } from "../eslint/mas-plugin.js";
 import { restrictedImports } from "../eslint/package2-rules.js";
+import { fileURLToPath } from "node:url";
 
 const cases = [
   {
@@ -267,7 +268,7 @@ const cases = [
 ];
 
 const eslint = new ESLint({
-  cwd: new URL("..", import.meta.url).pathname,
+  cwd: fileURLToPath(new URL("..", import.meta.url)),
   overrideConfigFile: true,
   overrideConfig: [
     {
@@ -473,7 +474,7 @@ for (const item of cases) {
 if (failed) process.exit(1);
 
 const formatOff = new ESLint({
-  cwd: new URL("..", import.meta.url).pathname,
+  cwd: fileURLToPath(new URL("..", import.meta.url)),
   overrideConfigFile: true,
   overrideConfig: [
     {
@@ -522,7 +523,7 @@ const package2OffRules = {
   "no-console": "off",
 };
 const package2Off = new ESLint({
-  cwd: new URL("..", import.meta.url).pathname,
+  cwd: fileURLToPath(new URL("..", import.meta.url)),
   overrideConfigFile: true,
   overrideConfig: [
     {
@@ -565,7 +566,7 @@ for (const [file, ruleId] of package2OffCases) {
   console.log(`fixture off ok ${file} ${ruleId}`);
 }
 
-const referenceRoot = new URL("..", import.meta.url).pathname;
+const referenceRoot = fileURLToPath(new URL("..", import.meta.url));
 const central = join(referenceRoot, "apps/web/src/icons/index.ts");
 const feature = join(referenceRoot, "apps/web/src/features/home/components/home-page.tsx");
 const textCases = [
@@ -845,7 +846,7 @@ for (const item of textCases) {
 }
 
 
-const cruiseRoot = new URL("..", import.meta.url).pathname;
+const cruiseRoot = fileURLToPath(new URL("..", import.meta.url));
 const cruiseBin = join(cruiseRoot, "node_modules/.bin/depcruise");
 
 function cruiseText(error) {

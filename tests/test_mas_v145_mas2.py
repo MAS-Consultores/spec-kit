@@ -63,8 +63,16 @@ def test_d25_01_reinit_reuses_installed_integration(tmp_path: Path) -> None:
     )
 
 
-def test_d25_01_empty_project_still_defaults(tmp_path: Path) -> None:
+def test_d25_01_empty_project_needs_an_explicit_integration(tmp_path: Path, monkeypatch) -> None:
+    """Without a TTY and without an installed integration there is no silent copilot default."""
+    monkeypatch.delenv("SPECKIT_INTEGRATION_DEFAULT", raising=False)
     project = tmp_path / "fresh"
+    result = _invoke(
+        ["init", str(project), "--stack", "cakephp2-mysql", *_INIT]
+    )
+    assert result.exit_code != 0
+    assert "--integration is required" in result.output
+    monkeypatch.setenv("SPECKIT_INTEGRATION_DEFAULT", "copilot")
     result = _invoke(
         ["init", str(project), "--stack", "cakephp2-mysql", *_INIT]
     )
@@ -205,7 +213,8 @@ def test_d25_03_reinit_preserves_hygiene_overrides(tmp_path: Path) -> None:
     assert merged["h4_mode"] == "warn"
     assert "local/scratch/" in merged["size_excludes"]
     assert "vendor/" in merged["size_excludes"] or "node_modules/" in merged["size_excludes"]
-    assert merged["own_code_block"] == 1500
+    # The PR size check only warns: the kit no longer writes a line-based block.
+    assert "own_code_block" not in merged
     assert merged["team_note"] == "keep-me"
 
 
@@ -291,8 +300,9 @@ def test_d25_06_github_dir_is_not_copilot_and_menu_on_tty(tmp_path: Path, monkey
         fresh = _invoke(["init", "--here", "--force", "--stack", "moodle3", *_INIT])
     finally:
         os.chdir(previous)
-    assert fresh.exit_code == 0, fresh.output
-    assert "defaulting to 'copilot'" in fresh.output.lower()
+    # A bare .github/ is not a copilot install: with no integration there is no silent default.
+    assert fresh.exit_code != 0
+    assert "--integration is required" in fresh.output
     assert "reusing installed integration 'copilot'" not in fresh.output.lower()
 
     both = tmp_path / "both"
@@ -445,7 +455,7 @@ def test_d25_04_init_installs_pr_rule(tmp_path: Path) -> None:
 
 def test_d25_04_constitution_patch_mentions_agent_pr() -> None:
     text = (REPO / "presets/mas-core/templates/constitution-template.md").read_text(encoding="utf-8")
-    assert "**Version**: 1.3.0" in text
+    assert "**Version**: 1.9.0" in text
     assert "recomendado; aplica criterio" in text
     lowered = text.lower()
     assert "does not merge" in lowered or "does not merge it" in lowered

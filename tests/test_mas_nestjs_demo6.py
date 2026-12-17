@@ -101,6 +101,8 @@ def test_env_example_lists_every_name_the_app_reads() -> None:
         "SEED_DATABASE_URL",
         "JWT_ACCESS_SECRET",
         "JWT_REFRESH_SECRET",
+        "CSRF_SECRET",
+        "COOKIE_SECURE",
         "PORT",
         "API_PROXY_TARGET",
     ):

@@ -1,16 +1,26 @@
-import { createPrismaAbility } from "@casl/prisma";
+import { createPrismaAbility, type PrismaAbility } from "@casl/prisma";
 
-/** `audits:ver` -> subject `Audit`. Scope resource, singular, PascalCase. */
-function subjectFor(scope: string): string {
-  const resource = scope.split(":")[0] ?? "";
-  const singular = resource.endsWith("s") ? resource.slice(0, -1) : resource;
-  return singular.charAt(0).toUpperCase() + singular.slice(1);
+const PERMISSION_SEPARATOR = ":";
+
+/** A `resource:action` permission code as the CASL action and subject it names. */
+export interface PermissionRule {
+  action: string;
+  subject: string;
 }
 
-export function createAppAbility(scopes: readonly string[]): AppAbility {
-  return createPrismaAbility(
-    scopes.map((scope) => ({ action: scope, subject: subjectFor(scope) })),
-  );
+/** `records:read` -> action `read` on subject `records`. Any other shape is a configuration error. */
+export function permissionRule(permission: string): PermissionRule {
+  const at = permission.indexOf(PERMISSION_SEPARATOR);
+  if (at <= 0 || at === permission.length - 1 || permission.indexOf(PERMISSION_SEPARATOR, at + 1) !== -1) {
+    throw new Error(`Invalid permission code "${permission}": expected resource:action`);
+  }
+  return { subject: permission.slice(0, at), action: permission.slice(at + 1) };
 }
 
-export type AppAbility = ReturnType<typeof createPrismaAbility>;
+/** CASL ability over string actions and subjects, with Prisma conditions for record-level rules. */
+export type AppAbility = PrismaAbility<[string, string]>;
+
+/** The CASL ability of a session: one rule per permission code it holds. */
+export function createAppAbility(permissions: readonly string[]): AppAbility {
+  return createPrismaAbility(permissions.map(permissionRule));
+}

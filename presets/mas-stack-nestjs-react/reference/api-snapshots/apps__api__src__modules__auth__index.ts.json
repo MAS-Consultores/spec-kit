@@ -1,5 +1,6 @@
 [
   "AccessPayload",
+  "AllowRestrictedSession",
   "AuthModule",
   "Authenticated",
   "Public",

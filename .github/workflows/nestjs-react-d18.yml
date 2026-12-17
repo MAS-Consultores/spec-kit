@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26.13.1"
 
@@ -62,12 +62,38 @@ jobs:
     defaults:
       run:
         working-directory: presets/mas-stack-nestjs-react/reference
+    # playwright.critical.config.ts starts the real API (nest build) and seeds the
+    # e2e database, exactly like the reference e2e-critical.yml shards: without the
+    # generated Prisma client `nest build` fails with 20 type errors, and without
+    # Postgres the API cannot boot. CI-only placeholder secrets.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app
+      SEED_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e
+      JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+      CSRF_SECRET: ci-csrf-secret-ci-csrf-secret-ci-csrf
+      COOKIE_SECURE: "false"
+      LOGIN_THROTTLE_LIMIT: "1000"
+      LOGIN_IP_THROTTLE_LIMIT: "1000"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26.13.1"
 
@@ -87,8 +113,24 @@ jobs:
       - name: Critical tag gate
         run: node scripts/check-critical-e2e.mjs
 
+      - name: e2e database (generate, migrate deploy, seed)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE e2e'
+          pnpm db:generate
+          out="$(DATABASE_URL="$SEED_DATABASE_URL" pnpm --filter @demo/api exec prisma migrate deploy 2>&1)"
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -q "No migration found"; then
+            echo "migrate deploy did not see prisma/migrations" >&2
+            exit 1
+          fi
+          pnpm db:seed
+
       - name: Install Chromium
-        run: pnpm --filter @demo/web exec playwright install chromium
+        run: pnpm --filter @demo/web exec playwright install --with-deps chromium
 
       - name: Critical specs
         run: pnpm --filter @demo/web exec playwright test --config playwright.critical.config.ts --grep @critical
@@ -106,7 +148,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26.13.1"
 

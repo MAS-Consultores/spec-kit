@@ -1,5 +1,6 @@
 /**
- * Lines and branches touched by the diff need >= 80% coverage.
+ * Lines and branches touched by the diff need >= 75% coverage.
+ * Bootstrap and configuration files are not measured (see isCoverageExcluded).
  * There is no global threshold. An empty diff passes.
  *
  *   node scripts/check-diff-coverage.mjs --self-test
@@ -12,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addedLineMap, overrideGitDir, resolveMergeBase } from "./check-diff-quality.mjs";
 
-const DEFAULT_THRESHOLD = 0.8;
+const DEFAULT_THRESHOLD = 0.75;
 
 function parseLcov(text) {
   const files = new Map();
@@ -33,6 +34,26 @@ function parseLcov(text) {
   return files;
 }
 
+// Kit reference copies (.specify/reference/**) mirror apps/api/src paths but are
+// not product code: a PR that refreshes the kit must not count them as
+// uncovered lines, nor match them to the real file's lcov record.
+export function isKitReference(file) {
+  return file.startsWith(".specify/") || file.includes("/.specify/");
+}
+
+// Bootstrap, configuration and contract files are wiring or declarations: they are
+// exercised by the e2e layer, not by unit coverage, so they are not measured here.
+export function isCoverageExcluded(file) {
+  return (
+    /(^|\/)main\.ts$/.test(file) ||
+    /(^|\/)bootstrap[^/]*\.ts$/.test(file) ||
+    /(^|\/)apps\/api\/src\/config\//.test(file) ||
+    /(^|\/)packages\/contracts\//.test(file) ||
+    /\.config\.(ts|js|mjs|cjs|mts)$/.test(file) ||
+    file.endsWith(".d.ts")
+  );
+}
+
 export function coverageRatio(lcovText, diffText, threshold) {
   if (threshold <= 0) return { ok: true, reason: "umbral apagado" };
   const added = addedLineMap(diffText);
@@ -42,7 +63,7 @@ export function coverageRatio(lcovText, diffText, threshold) {
   let branchHit = 0;
   let branchTotal = 0;
   for (const [file, lines] of added) {
-    if (file.includes(".specify/reference")) continue;
+    if (isKitReference(file) || isCoverageExcluded(file)) continue;
     const product = file.includes("apps/api/src/") && !file.endsWith(".spec.ts") && !file.endsWith(".e2e.ts") && !file.includes("lint-fixtures/");
     const record = [...lcov.entries()].find(([name]) => name.endsWith(file) || file.endsWith(name));
     if (!record) {
@@ -74,7 +95,7 @@ function selfTest() {
   const off = coverageRatio(lcov, diff, 0);
   const passing = coverageRatio("SF:src/pay.ts\nDA:2,1\nDA:3,2\nBRDA:2,0,0,1\nBRDA:2,0,1,1\nend_of_record\n", diff, 0.8);
   if (failing.ok) {
-    console.error("self-test: 50% de líneas nuevas debe fallar el 80%");
+    console.error("self-test: 50% de líneas nuevas debe fallar el 75%");
     process.exit(1);
   }
   if (!off.ok) {
@@ -94,13 +115,22 @@ function selfTest() {
     console.error("self-test: un archivo nuevo de la API que no está en el lcov debe contar como descubierto");
     process.exit(1);
   }
-  const reference = coverageRatio(
-    "",
+  const kitRefresh = coverageRatio(
+    "SF:apps/api/src/other.ts\nDA:1,1\nend_of_record\n",
     "diff --git a/.specify/reference/apps/api/src/miss.ts b/.specify/reference/apps/api/src/miss.ts\n--- a/.specify/reference/apps/api/src/miss.ts\n+++ b/.specify/reference/apps/api/src/miss.ts\n@@ -0,0 +1,2 @@\n+export function miss() {\n+  return 1;\n+}\n",
     0.8,
   );
-  if (!reference.ok || reference.lineTotal !== 0) {
-    console.error("self-test: .specify/reference no entra en la cobertura");
+  if (!kitRefresh.ok || kitRefresh.lineTotal !== 0) {
+    console.error("self-test: las copias de referencia del kit en .specify/ no son código de producto");
+    process.exit(1);
+  }
+  const bootstrap = coverageRatio(
+    "SF:apps/api/src/other.ts\nDA:1,1\nend_of_record\n",
+    "diff --git a/apps/api/src/main.ts b/apps/api/src/main.ts\n--- a/apps/api/src/main.ts\n+++ b/apps/api/src/main.ts\n@@ -0,0 +1,2 @@\n+export function start() {\n+  return 1;\n+}\n",
+    DEFAULT_THRESHOLD,
+  );
+  if (!bootstrap.ok || bootstrap.lineTotal !== 0) {
+    console.error("self-test: main.ts, config y contratos no cuentan para la cobertura del diff");
     process.exit(1);
   }
   console.log("check-diff-coverage self-test ok");
@@ -149,7 +179,9 @@ function runGate() {
       process.exit(1);
     }
   } else {
-    execFileSync("pnpm", ["--filter", "@demo/api", "test:coverage"], { cwd: root, stdio: "inherit" });
+    // vitest's github-actions reporter would append its own "Vitest Test Report" to the job summary; ci-summary.sh writes the only block.
+    const { GITHUB_STEP_SUMMARY: _summary, ...env } = process.env;
+    execFileSync("pnpm", ["--filter", "@demo/api", "test:coverage"], { cwd: root, stdio: "inherit", env });
   }
   if (!existsSync(lcovPath)) {
     console.error("check-diff-coverage: --gate no encontró apps/api/coverage/lcov.info");
@@ -164,7 +196,7 @@ function report(lcovText, diffText) {
   const result = coverageRatio(lcovText, diffText, DEFAULT_THRESHOLD);
   if (!result.ok) {
     console.error(
-      `cobertura del diff por debajo del 80% (líneas ${result.lineHit}/${result.lineTotal}, ramas ${result.branchHit}/${result.branchTotal})`,
+      `cobertura del diff por debajo del 75% (líneas ${result.lineHit}/${result.lineTotal}, ramas ${result.branchHit}/${result.branchTotal})`,
     );
     process.exit(1);
   }

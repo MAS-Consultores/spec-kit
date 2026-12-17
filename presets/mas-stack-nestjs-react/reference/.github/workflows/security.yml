@@ -10,6 +10,8 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    branches: [testing, master, main]
+  workflow_dispatch:
 
 jobs:
   audit-and-semgrep:
@@ -17,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Activate pnpm
         shell: bash
@@ -30,24 +34,80 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Enable Corepack without writing to /usr
+        # Node 25+ ya no trae corepack; pnpm sale de packageManager.
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm config set prefix "$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          npm i -g corepack@latest
+          corepack enable
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Kit scripts (bash copy, or the preset copy in --script ps projects)
+        # specify init --script ps installs only .specify/scripts/powershell; the
+        # bash scripts always ship in .specify/presets/mas-core/scripts/bash.
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=.specify/scripts/bash
+          if [ ! -f "${dir}/check-security.sh" ]; then
+            dir=.specify/presets/mas-core/scripts/bash
+          fi
+          echo "MAS_SCRIPTS=${dir}" >> "${GITHUB_ENV}"
+
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
 
       - name: pnpm audit
         id: audit
         continue-on-error: true
-        run: pnpm audit --audit-level=high
+        run: |
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" gate "${RUNNER_TEMP}/ci-gates.tsv" "Auditoría de dependencias (pnpm audit)" "Actualiza la dependencia vulnerable." -- pnpm audit --audit-level=high
 
-      - name: Semgrep
+      - name: Semgrep (check-security; gitleaks runs in lint-gates.yml)
         id: semgrep
         if: always()
         continue-on-error: true
-        run: pipx install semgrep==1.186.0 && semgrep scan --config .semgrep.yml --error --metrics=off
+        # semgrep scan with .semgrep.yml, .specify/semgrep and the packs in
+        # .specify/hygiene.yml; ERROR findings fail. Same script runs locally.
+        # PR: diff gate on the change, then the full scan, where findings in
+        # files the PR does not touch are HEREDADO (inherited code never blocks a
+        # PR). Manual runs (workflow_dispatch): full scan (security_full_mode: block),
+        # minus the pairs in .specify/security-baseline.txt (--write-baseline).
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pipx install semgrep==1.186.0
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            git fetch origin "${BASE_REF}"
+            base="$(git merge-base HEAD "origin/${BASE_REF}")"
+            bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Semgrep sobre el cambio y el repositorio" "Corrige los hallazgos de Semgrep." -- bash "${MAS_SCRIPTS}/check-security.sh" --skip gitleaks --base "${base}"
+            git diff --diff-filter=d --name-only "${base}..HEAD" > "${RUNNER_TEMP}/changed.txt"
+            bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Semgrep sobre el cambio y el repositorio" "Corrige los hallazgos de Semgrep." -- bash "${MAS_SCRIPTS}/check-security.sh" --skip gitleaks --changed "${RUNNER_TEMP}/changed.txt"
+          else
+            bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Semgrep sobre el cambio y el repositorio" "Corrige los hallazgos de Semgrep." -- bash "${MAS_SCRIPTS}/check-security.sh" --skip gitleaks
+          fi
+
+      - name: Mandatory components (.specify/components.json)
+        id: components
+        if: always()
+        continue-on-error: true
+        # Registry: .specify/presets/*/components.yml (block). An accepted gap goes
+        # in .specify/components-debt.yml as "<id>: <reason>".
+        shell: bash
+        run: bash "${MAS_SCRIPTS}/ci-summary.sh" gate "${RUNNER_TEMP}/ci-gates.tsv" "Componentes obligatorios del stack" "Instala el componente que falta." -- bash "${MAS_SCRIPTS}/check-components.sh"
 
       - name: Fail if a gate failed
         if: always()
@@ -55,3 +115,22 @@ jobs:
           set -euo pipefail
           test "${{ steps.audit.outcome }}" = "success"
           test "${{ steps.semgrep.outcome }}" = "success"
+          test "${{ steps.components.outcome }}" = "success"
+
+      - name: Resumen del check
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          s=.specify/scripts/bash/ci-summary.sh
+          [ -f "${s}" ] || s=.specify/presets/mas-core/scripts/bash/ci-summary.sh
+          bash "${s}" report \
+            --titulo "🔒 Security: dependencias y análisis de seguridad" \
+            --que "Audita las dependencias con pnpm audit (nivel alto o crítico), analiza el código con Semgrep y comprueba que estén los componentes de seguridad obligatorios del stack." \
+            --porque "Una dependencia con una vulnerabilidad conocida o un patrón inseguro en el código son la puerta de entrada más común; aquí se frenan antes del merge. Los hallazgos heredados no bloquean tu PR." \
+            --gates "${RUNNER_TEMP}/ci-gates.tsv" \
+            --paso "~Instalación de dependencias (pnpm install)::${{ steps.install.outcome }}::Revisa que pnpm-lock.yaml esté al día con package.json." \
+            --paso "Auditoría de dependencias (pnpm audit)::${{ steps.audit.outcome }}::Actualiza la dependencia vulnerable o agrega un override en pnpm-workspace.yaml a la versión corregida." \
+            --paso "Semgrep sobre el cambio y el repositorio::${{ steps.semgrep.outcome }}::Corrige los hallazgos de Semgrep de tus líneas; los de archivos que tu PR no toca son heredados y no bloquean." \
+            --paso "Componentes obligatorios del stack::${{ steps.components.outcome }}::Instala el componente que falta o registra la deuda aceptada en .specify/components-debt.yml con su motivo."
+          exit 0

@@ -1,0 +1,192 @@
+# Mandatory components of laravel-inertia-react (single source, schema 1). Shared
+# ones (security-gate, phpmd, jscpd, eslint, testing-kit) come from mas-core.
+schema_version: 1
+stack: laravel-inertia-react
+mode: block
+applies_when: [bootstrap/app.php]
+gate_config:
+  semgrep_rules: [mas-security-laravel.yml]
+  semgrep_packs: [p/php, p/typescript, p/react, p/owasp-top-ten]
+  security_full_mode: block
+  clean_langs: [php, js]
+components:
+  - id: laravel-semgrep-rules
+    name: Laravel Semgrep rules
+    category: sast
+    controls: [1, 3, 4, 5]
+    tool: ".specify/semgrep/mas-security-laravel.yml"
+    why: "Stack rules for raw SQL, unescaped Blade, env() outside config, mass assignment and the auth default."
+    proof:
+      gate: check-security
+      semgrep_rules: [mas-laravel-raw-sql-concat, mas-laravel-blade-unescaped, mas-laravel-env-outside-config, mas-laravel-mass-assignment-request-all, mas-laravel-route-without-auth]
+    evidence:
+      - file: .specify/semgrep/mas-security-laravel.yml
+    docs:
+      - file: docs/mas/security-gate.md
+        contains: "| mas-security-laravel.yml | `mas-laravel-raw-sql-concat`, `mas-laravel-db-facade-concat` | ERROR | 3 |"
+
+  - id: laravel-global-auth
+    name: Global auth on the web group, public routes with a reason
+    category: security
+    controls: [1]
+    tool: "bootstrap/app.php appends 'auth' to the web group; ->withoutMiddleware('auth') // public: <reason>"
+    why: "Control 1 and decision t35u: a new route is private even if nobody remembers a group."
+    proof:
+      semgrep_rules: [mas-laravel-route-without-auth, mas-laravel-public-route-without-reason, mas-laravel-public-route-review]
+      kit_tests:
+        - tests/test_mas_security_gate.py::test_d29_10_laravel_global_auth_and_public_route_reasons
+      project_test: "AccessByDefaultTest: guest gets a redirect on every private route"
+    evidence:
+      - contains: {path: bootstrap/app.php, pattern: "web\\(\\s*append:[\\s\\S]*'auth'"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "`bootstrap/app.php` agrega `auth` a todo el grupo `web`"
+      - stack_field: security_controls
+        contains: "Deny by default: `bootstrap/app.php` appends `auth` to the whole `web` group"
+
+  - id: laravel-policies
+    name: Policies and Gates on every action
+    category: security
+    controls: [1]
+    tool: "Policy classes, Gates, $this->authorize() or can: middleware"
+    why: "Control 1: authorization is decided on the server, never only in React or Inertia."
+    proof:
+      project_test: "a user without the policy gets 403 on each protected action"
+    docs:
+      - stack_field: security_controls
+        contains: "Authorize every controller action with Policies and Gates"
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "Acceso: Policies, Gates y el middleware `can:`"
+
+  - id: laravel-csrf
+    name: CSRF middleware without new exceptions
+    category: security
+    controls: [2]
+    tool: "ValidateCsrfToken (VerifyCsrfToken before Laravel 11) on the web group; X-XSRF-TOKEN from Inertia/axios"
+    why: "Control 2: no route opts out of CSRF; state changes are never GET."
+    proof:
+      project_test: "POST without token answers 419; GET /logout answers 405"
+    evidence:
+      - not_contains: {path: bootstrap/app.php, pattern: "validateCsrfTokens\\(\\s*except"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "sin excepciones nuevas en `except`"
+      - stack_field: security_pitfalls
+        contains: "Disabling CSRF middleware instead of wiring the token correctly."
+
+  - id: laravel-form-requests
+    name: FormRequest for every write
+    category: security
+    controls: [3]
+    tool: "app/Http/Requests/*FormRequest with rules() and authorize(); explicit $fillable"
+    why: "Control 3: validated, authorized input before any model write."
+    proof:
+      semgrep_rules: [mas-laravel-mass-assignment-request-all, mas-laravel-model-without-fillable]
+    evidence:
+      - file: "app/Http/Requests/**/*.php"
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "cada escritura tipa un `FormRequest`"
+      - stack_field: security_controls
+        contains: "type-hint a dedicated `FormRequest` subclass"
+
+  - id: laravel-session-cookies
+    name: Secure session cookie by default
+    category: security
+    controls: [6]
+    tool: "config/session.php: secure => env('SESSION_SECURE_COOKIE', true), http_only true, same_site lax; SESSION_COOKIE with the __Host- prefix under HTTPS"
+    why: "Control 6 (decision t35u): Secure by default, off only in a local HTTP .env."
+    proof:
+      project_test: "login Set-Cookie carries secure, httponly and samesite=lax"
+    evidence:
+      - contains: {path: config/session.php, pattern: "env\\(\\s*'SESSION_SECURE_COOKIE'\\s*,\\s*true\\s*\\)"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "`secure` sale de `env('SESSION_SECURE_COOKIE', true)`"
+
+  - id: laravel-debug-off
+    name: APP_DEBUG false by default
+    category: security
+    controls: [5, 8]
+    tool: "config/app.php: 'debug' => (bool) env('APP_DEBUG', false); env() only in config/"
+    why: "Controls 5 and 8: production never shows traces or SQL."
+    proof:
+      semgrep_rules: [mas-laravel-env-outside-config]
+      project_test: "with app.debug false a 500 has no trace"
+    evidence:
+      - contains: {path: config/app.php, pattern: "env\\(\\s*'APP_DEBUG'\\s*,\\s*false\\s*\\)"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "`APP_DEBUG` es `false` por defecto (`env('APP_DEBUG', false)`)"
+      - stack_field: security_controls
+        contains: "`APP_DEBUG=false`"
+
+  - id: laravel-login-throttle
+    name: Login throttling
+    category: security
+    controls: [7]
+    tool: "RateLimiter::for('login') or LoginRequest::ensureIsNotRateLimited(), throttle: on password reset"
+    why: "Control 7 (decision t35u): login throttling is mandatory in every stack."
+    proof:
+      project_test: "LoginThrottleTest: the attempt past the limit is rejected"
+    evidence:
+      - contains: {path: ["app/Http/Requests/Auth/LoginRequest.php", "app/Providers/**/*.php", "bootstrap/app.php"], pattern: "RateLimiter::"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "`RateLimiter::for('login', ...)` por email e IP"
+
+  - id: laravel-security-log
+    name: Security event listener
+    category: security
+    controls: [9]
+    tool: "Listener for Illuminate\\Auth\\Events\\Failed and Lockout; denials with Log::warning()"
+    why: "Control 9: failed logins, lockouts and denials leave a trace without password or token."
+    proof:
+      project_test: "a failed login dispatches Failed and the listener logs it"
+    evidence:
+      # A listener (app/Listeners, or Event::listen in a provider), not the starter kit's own `event(new Lockout(...))`.
+      - contains: {path: ["app/Listeners/**/*.php", "app/Providers/**/*.php"], pattern: "Events\\\\(Failed|Lockout)\\b"}
+    docs:
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "un listener de `Illuminate\\Auth\\Events\\Failed` y `Lockout`"
+
+  - id: laravel-larastan
+    name: Larastan level 6 with a shrinking baseline
+    category: quality
+    tool: "larastan/larastan (PHPStan level 6) with phpstan.neon.dist and phpstan-baseline.neon"
+    why: "Decision 2026-11-30: Larastan is a mandatory gate. phpstan-baseline.neon lists inherited code only; a change that adds baseline entries fails, so new code is fixed instead of baselined."
+    proof:
+      gate: "check-static (pr-hygiene.yml, static_gates: larastan)"
+      kit_tests:
+        - tests/test_mas_static_gates.py::test_d31_04_larastan_level_and_baseline_only_shrinks
+    evidence:
+      - package: {manifest: composer.json, name: larastan/larastan}
+      - contains: {path: "phpstan.neon.dist", pattern: "^\\s*level:\\s*([6-9]|10|max)\\b"}
+      - contains: {path: "phpstan.neon.dist", pattern: "larastan/extension\\.neon"}
+      - contains: {path: .specify/hygiene.yml, pattern: "^  - \"larastan\""}
+      - contains: {path: .github/workflows/pr-hygiene.yml, pattern: "check-static\\.sh"}
+    docs:
+      - stack_field: hygiene_tools
+        contains: "Larastan (PHPStan level 6, phpstan.neon.dist) blocks"
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "Larastan nivel 6"
+
+  - id: laravel-tsc
+    name: TypeScript typecheck (tsc --noEmit)
+    category: quality
+    tool: "typescript (devDependency) via tsc --noEmit -p tsconfig.json"
+    why: "Decision 2026-11-30: the front typecheck is a gate; v5 ended with four starter-kit tsc errors nobody saw."
+    proof:
+      gate: "check-static (pr-hygiene.yml, static_gates: tsc)"
+      kit_tests:
+        - tests/test_mas_static_gates.py::test_d31_05_tsc_gate
+    evidence:
+      - package: {manifest: package.json, name: typescript}
+      - file: tsconfig.json
+      - contains: {path: .specify/hygiene.yml, pattern: "^  - \"tsc\""}
+      - contains: {path: .github/workflows/pr-hygiene.yml, pattern: "check-static\\.sh"}
+    docs:
+      - stack_field: hygiene_tools
+        contains: "tsc --noEmit on tsconfig.json blocks"
+      - file: presets/mas-stack-laravel-inertia-react/templates/mas-stack-laravel-inertia-react.md
+        contains: "tsc --noEmit"

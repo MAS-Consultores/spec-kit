@@ -353,7 +353,8 @@ def test_d19_07_ci_without_dist_fails_and_the_workflow_builds_first(tmp_path: Pa
         lines = [line.strip() for line in str(step.get("run") or "").splitlines() if line.strip()]
         if "pnpm build" in lines:
             build_at = index
-        if any(line.split()[:2] == ["node", "scripts/check-size-budget.mjs"] or line.startswith("node scripts/check-size-budget.mjs") for line in lines):
+        # The gate may run wrapped by ci-summary.sh (`... gate <file> <label> <hint> -- node scripts/check-size-budget.mjs`).
+        if any(line.split()[:2] == ["node", "scripts/check-size-budget.mjs"] or "-- node scripts/check-size-budget.mjs" in line for line in lines):
             gate_at = index
     assert build_at is not None
     assert gate_at is not None
@@ -635,6 +636,8 @@ def test_d19_10_empty_or_low_score_and_empty_covered_by_fail(tmp_path: Path) -> 
         "if (perTestCoverageOk(ignored) || Number.isFinite(mutationScore(ignored))) process.exit(2);\n"
         "const empty = { files: { a: { mutants: [{ status: 'Killed', coveredBy: [] }] } } };\n"
         "if (perTestCoverageOk(empty)) process.exit(3);\n"
+        "const staticOnly = { files: { a: { mutants: [{ status: 'Killed', static: true }, { status: 'Killed', coveredBy: ['t'] }] } } };\n"
+        "if (!perTestCoverageOk(staticOnly)) process.exit(6);\n"
         "const low = { files: { a: { mutants: [{ status: 'Killed', coveredBy: ['t'] }, { status: 'Survived', coveredBy: ['t'] }] } } };\n"
         "if (!(mutationScore(low) < 80)) process.exit(4);\n"
         "const text = gitDiffFailureText(Object.assign(new Error('spawn git ENOBUFS'), { stderr: '' }));\n"

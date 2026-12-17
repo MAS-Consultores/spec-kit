@@ -1,73 +1,50 @@
-import {
-  type CanActivate,
-  type ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { type ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { JwtService } from "@nestjs/jwt";
-import type { Request } from "express";
-import { readCookie } from "../../http.js";
-import { IS_PUBLIC } from "./auth.decorators.js";
+import { AuthGuard } from "@nestjs/passport";
 import { SessionLookup } from "./session.service.js";
-import {
-  type AccessPayload,
-  accessTokenStillValid,
-  isMcpTransport,
-  restrictedSessionAllows,
-} from "./session.token.js";
+import { ALLOW_RESTRICTED_SESSION } from "./auth.decorators.js";
+import { guardedRequest, hasHandlerFlag } from "./guarded-request.guard.js";
+import { type AccessPayload, accessTokenStillValid, type SessionRequest } from "./session.token.js";
 
 export type { AccessPayload };
 
+/** Passport `jwt` strategy (`JwtStrategy`), then the session stamp and the restricted-session rule. */
 @Injectable()
-export class JwtAuthGuard implements CanActivate {
+export class JwtAuthGuard extends AuthGuard("jwt") {
   constructor(
     private readonly reflector: Reflector,
-    private readonly jwt: JwtService,
     private readonly sessions: SessionLookup,
-  ) {}
-
-  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
-    if (context.getType<string>() !== "http") {
-      return true;
-    }
-    const request = context.switchToHttp().getRequest<Request & { user?: AccessPayload }>();
-    if (isMcpTransport(request.originalUrl)) {
-      return true;
-    }
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic) {
-      return true;
-    }
-    const token = readCookie(request, "access_token");
-    if (token === undefined || token.length === 0) {
-      throw new UnauthorizedException();
-    }
-    let payload: AccessPayload;
-    try {
-      payload = this.jwt.verify<AccessPayload>(token);
-    } catch {
-      throw new UnauthorizedException();
-    }
-    return this.acceptSession(request, payload);
+  ) {
+    super();
   }
 
-  private async acceptSession(
-    request: Request & { user?: AccessPayload },
-    payload: AccessPayload,
-  ): Promise<boolean> {
-    const user = await this.sessions.findStamp(payload.sub);
-    if (user === null || !accessTokenStillValid(user, payload)) {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = guardedRequest(this.reflector, context);
+    if (request === null) {
+      return true;
+    }
+    await super.canActivate(context);
+    return this.acceptSession(request, hasHandlerFlag(this.reflector, context, ALLOW_RESTRICTED_SESSION));
+  }
+
+  override handleRequest<TUser = AccessPayload>(error: unknown, user: TUser | false): TUser {
+    if (error !== null && error !== undefined) throw new UnauthorizedException();
+    if (user === false || user === null || user === undefined) throw new UnauthorizedException();
+    return user;
+  }
+
+  private async acceptSession(request: SessionRequest, isRestrictedAllowed: boolean): Promise<boolean> {
+    const payload = request.user;
+    if (payload === undefined) {
       throw new UnauthorizedException();
     }
-    if (user.shouldChangePassword && !restrictedSessionAllows(request.originalUrl)) {
+    const stamp = await this.sessions.findStamp(payload.sub);
+    if (stamp === null || !accessTokenStillValid(stamp, payload)) {
+      throw new UnauthorizedException();
+    }
+    if (stamp.shouldChangePassword && !isRestrictedAllowed) {
       throw new ForbiddenException();
     }
-    Object.assign(request, { user: payload });
     return true;
   }
 }

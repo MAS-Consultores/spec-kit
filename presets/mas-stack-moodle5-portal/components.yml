@@ -1,0 +1,27 @@
+# Mandatory components of moodle5-portal (single source, schema 1). The Moodle components
+# (moodle-*) and security-gate, phpmd, jscpd, testing-kit come from
+# presets/mas-core/components.yml; only what is specific to moodle5-portal lives here.
+schema_version: 1
+stack: moodle5-portal
+mode: block
+# Until a plugin exists (version.php outside moodle-core), every check is PENDIENTE.
+applies_when: ["**/version.php"]
+gate_config:
+  semgrep_rules: [mas-security-moodle.yml]
+  semgrep_packs: [p/php, p/owasp-top-ten]
+  security_full_mode: block
+  clean_langs: [php]
+components:
+  - id: moodle-portal-institution-context
+    name: Institution-aware capability checks
+    category: security
+    controls: [10]
+    tool: "require_capability() in the active institution, category or cohort context; reports and exports filtered per batch"
+    why: "Control 10 (portal): a user of another institution is denied; never a global admin context."
+    proof:
+      project_test: "a user of another institution is denied"
+    docs:
+      - file: presets/mas-stack-moodle5-portal/templates/mas-stack-moodle5-portal.md
+        contains: "**Portal multi-institución**"
+      - stack_field: security_controls
+        contains: "Apply institution-aware capability checks on every cross-area page"
