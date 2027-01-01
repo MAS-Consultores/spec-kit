@@ -2,6 +2,12 @@
 
 <!-- insert new changelog below this comment -->
 
+## [1.5.1+mas.1] - 2026-12-15
+
+MAS fork release based on upstream Spec Kit 1.5.1. Package version uses the local `+mas.N` convention; Git tags for this fork remain `vX.Y.Z-mas.N`.
+
+Upstream 1.5.1 is included in full from the published release tag `v1.5.1`. Notable upstream changes: PowerShell 7 requirement in the install docs, PowerShell coverage on `pwsh` only, FileHelper `stat` and in-place byte rewrite, extension info showing installed version and disabled state, workflow status keeping bracketed step IDs, `uvx` self-upgrade in relocated caches, bash registry layer priority on Windows, setup-uv 10.4.2, and catalog/preset updates. There are no new or removed `/speckit-*` commands in this sync. The MAS stacks, constitution (principles XI, XII, and XIII), guidelines, workflows, release workflows (tags `vX.Y.Z-mas.N` installing from MAS-Consultores/spec-kit), nestjs-react quality gates (including `no-magic-numbers` as error), Conventional Commits, hygiene/clean-code, testing kits, and the PR rule stay in place. The bundled git extension stays at 1.0.12 because this release does not change its helpers.
+
 ## [1.5.0+mas.1] - 2026-12-15
 
 MAS fork release based on upstream Spec Kit 1.5.0. Package version uses the local `+mas.N` convention; Git tags for this fork remain `vX.Y.Z-mas.N`.
@@ -337,6 +343,31 @@ Estándares nuevos del preset `nestjs-react`:
 ## [1.4.3+mas.1] - 2026-11-20
 
 MAS fork release based on upstream Spec Kit 1.4.3. Package version uses the local `+mas.N` convention; Git tags for this fork remain `vX.Y.Z-mas.N`.
+## [1.5.1] - 2026-12-15
+
+### Changed
+
+- Update Architecture Governance preset to v0.6.6 (#5864)
+- fix(workflows): preserve bracketed step IDs in status (#5841)
+- fix(extensions): link the git extension README by URL in the github extension README (#5847)
+- Add Wiremark Wireframes extension to community catalog (#5844)
+- Update iSAQB Architecture Governance preset to v0.2.6 (#5845)
+- Update Checkwright extension to v0.85.0 (#5843)
+- Update Checkwright extension to v0.80.0 (#5819)
+- fix(extensions): show installed version and disabled state in extension info (#5817)
+- docs: clarify when installation requires Git (#5816)
+- fix(self-upgrade): recognize uvx environments in relocated caches (#5801)
+- fix(bash): preserve Windows registry layer priority (#5812)
+- chore(deps): bump astral-sh/setup-uv from 10.4.0 to 10.4.2 (#5808)
+- feat(file-helper): add public stat and in-place byte rewrite (#5493)
+- Update Checkwright extension to v0.79.0 (#5814)
+- docs: replace retiring gpt-5 in integration examples (#5802)
+- fix: link implementation plans to their feature spec (#5806)
+- docs: require PowerShell 7 for Spec Kit scripts (#5795)
+- Update Intake Review Governance preset to v0.2.9 (#5807)
+- test: run PowerShell coverage on pwsh only (#5794)
+- chore: release 1.5.0, begin 1.5.1.dev0 development (#5793)
+
 ## [1.5.0] - 2026-12-09
 
 ### Changed

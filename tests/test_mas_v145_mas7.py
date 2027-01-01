@@ -23,15 +23,15 @@ TAG = "v1.4.5-mas.7"
 
 
 def test_pyproject_version_is_mas7() -> None:
-    """The package moved to the v1.5.0 sync; mas.7 stays in the changelog below it."""
+    """The package moved to the v1.5.1 sync; mas.7 stays in the changelog below it."""
     data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    assert data["project"]["version"] == "1.5.0+mas.1"
+    assert data["project"]["version"] == "1.5.1+mas.1"
 
 
 def test_changelog_top_entry_is_mas7_and_covers_both_lines_of_work() -> None:
     text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     entries = re.findall(r"^## \[([^\]]+)\]", text, flags=re.MULTILINE)
-    assert entries[0] == "1.5.0+mas.1"
+    assert entries[0] == "1.5.1+mas.1"
     assert VERSION in entries
     section = text.split(f"## [{VERSION}]", 1)[1].split("\n## [", 1)[0]
     assert "### Ramas de feature (de `main`, PR #33)" in section
