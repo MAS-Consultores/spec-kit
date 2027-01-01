@@ -3,6 +3,17 @@ overrides:
   "minimatch@>=11.0.0 <11.0.7": "11.0.7"
   "effect@<=3.22.0": "3.22.1"
   "cross-spawn": "7.1.2"
+  # GHSA-f763-mv98-7rv9: mysql2 <=3.24.6 (vía prisma). Parche 3.25.0, Node >=8.
+  "mysql2@<=3.24.6": "3.25.0"
+  # GHSA-wp8c-jm64-5g84: parse5 >=7.0.0 <8.1.1 (vía cheerio/mjml). Parche 8.1.1.
+  "parse5@>=7.0.0 <8.1.1": "8.1.1"
+  # GHSA-42h4-gpjh-8xhf y GHSA-67qx-9g9r-35qr: domutils <=4.0.2. No hay parche 2.x/3.x
+  # (últimas 2.8.0 y 3.2.2). cheerio 1.2.0, juice 11.1.1, css-select 5/6 y svgo 4.1.0
+  # siguen publicados contra esas majors. 4.1.0 cierra el aviso; el parche local
+  # reexporta isTag y el resto de type guards que css-select usa como adapter.
+  "domutils@<=4.0.2": "4.1.0"
+  # GHSA-2xrw-5p2q-h55j: js-yaml >=4.0.0 <4.3.3 (vía cosmiconfig). Parche 4.3.3.
+  "js-yaml@>=4.0.0 <4.3.3": "4.3.3"
 
 packages:
   - apps/*
@@ -64,3 +75,5 @@ permissions:
     skills: true
   "@tanstack/table-core":
     skills: true
+patchedDependencies:
+  domutils@4.1.0: patches/domutils@4.1.0.patch
