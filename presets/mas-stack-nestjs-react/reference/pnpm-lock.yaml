@@ -172,6 +172,9 @@ overrides:
   domutils@<=4.0.2: 4.1.0
   js-yaml@>=4.0.0 <4.3.3: 4.3.3
 
+patchedDependencies:
+  domutils@4.1.0: 8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22
+
 importers:
 
   .:
@@ -10812,14 +10815,14 @@ snapshots:
       css-what: 6.2.2
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
 
   cheerio@1.0.0:
     dependencies:
       cheerio-select: 2.1.0
       dom-serializer: 2.0.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       encoding-sniffer: 0.2.1
       htmlparser2: 9.1.0
       parse5: 8.1.1
@@ -10833,7 +10836,7 @@ snapshots:
       cheerio-select: 2.1.0
       dom-serializer: 2.0.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       encoding-sniffer: 0.2.1
       htmlparser2: 10.1.0
       parse5: 8.1.1
@@ -11038,7 +11041,7 @@ snapshots:
       boolbase: 1.0.0
       css-what: 6.2.2
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       nth-check: 2.1.1
 
   css-select@6.0.0:
@@ -11046,7 +11049,7 @@ snapshots:
       boolbase: 1.0.0
       css-what: 7.0.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       nth-check: 2.1.1
 
   css-tree@2.2.1:
@@ -11399,7 +11402,7 @@ snapshots:
     dependencies:
       domelementtype: 3.0.0
 
-  domutils@4.1.0:
+  domutils@4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22):
     dependencies:
       dom-serializer: 3.2.0
       domelementtype: 3.0.0
@@ -12361,21 +12364,21 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       entities: 7.0.1
 
   htmlparser2@7.2.0:
     dependencies:
       domelementtype: 2.3.0
       domhandler: 4.3.1
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       entities: 3.0.1
 
   htmlparser2@9.1.0:
     dependencies:
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=8b8efdc8cde393191f816a4320817a5960b275943499cba21647e7f00e848a22)
       entities: 4.5.0
 
   http-cache-semantics@4.3.0: {}

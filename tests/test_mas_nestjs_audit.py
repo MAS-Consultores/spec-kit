@@ -1,8 +1,10 @@
-"""D28-32: el lockfile del esqueleto no puede resolver avisos high de enero 2027."""
+"""D28-32 y D28-33: audit high del esqueleto y selectores HTML del lockfile."""
 
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
@@ -74,3 +76,34 @@ def test_d28_32_lockfile_resolves_patched_high_audit_packages() -> None:
         "GHSA-2xrw-5p2q-h55j",
     ):
         assert ghsa not in ignored
+
+
+def test_d28_33_html_selectors_run_against_the_installed_lockfile() -> None:
+    script = REFERENCE / "scripts" / "check-html-select.mjs"
+    package = (REFERENCE / "package.json").read_text(encoding="utf-8")
+    workspace = WORKSPACE.read_text(encoding="utf-8")
+    regressions = (REPO / "presets" / "mas-stack-nestjs-react" / "REGRESIONES.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert script.is_file()
+    source = script.read_text(encoding="utf-8")
+    assert "cheerio" in source and "juice" in source and "css-select" in source
+    assert "node scripts/check-html-select.mjs" in package
+    assert "patchedDependencies:" in workspace
+    assert "domutils@4.1.0: patches/domutils@4.1.0.patch" in workspace
+    assert (REFERENCE / "patches" / "domutils@4.1.0.patch").is_file()
+    assert "| D28-33 |" in regressions
+
+    node = shutil.which("node")
+    installed = REFERENCE / "node_modules" / ".pnpm"
+    if node is None or not installed.is_dir():
+        return
+    completed = subprocess.run(
+        [node, str(script)],
+        cwd=REFERENCE,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
